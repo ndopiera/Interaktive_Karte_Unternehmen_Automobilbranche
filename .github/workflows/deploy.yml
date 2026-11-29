@@ -1,30 +1,61 @@
 name: Unternehmenskarte exportieren
+
 on:
   push:
     branches: [main]
   workflow_dispatch:
+
 permissions:
   contents: read
   pages: write
   id-token: write
+
 concurrency:
   group: pages
   cancel-in-progress: false
+
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
+
+    steps:
+      - name: Repository laden
+        uses: actions/checkout@v6
+
+      - name: Python einrichten
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: GeoJSON exportieren
+        run: python 02_Data_Export/export_geojson.py
+
+      - name: Export überprüfen
+        run: |
+          ls -lah public/
+          test -s public/unternehmen.geojson
+
+      - name: GitHub Pages konfigurieren
+        uses: actions/configure-pages@v5
+
+      - name: GeoJSON hochladen
+        uses: actions/upload-pages-artifact@v4
+        with:
+          name: github-pages
+          path: public/
+          retention-days: 7
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - run: python 02_Data_Export/export_geojson.py
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: public
-      - uses: actions/deploy-pages@v4
+      - name: GitHub Pages veröffentlichen
         id: deployment
+        uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages
