@@ -11,35 +11,20 @@ concurrency:
   group: pages
   cancel-in-progress: false
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Pillow installieren
-        run: python -m pip install -r 03_Data_Export/requirements.txt
-      - name: GeoJSON und Marker exportieren
-        run: |
-          mkdir -p public
-          cp 04_Web_Map/index.html public/index.html
-          python 03_Data_Export/export_geojson.py
-      - name: Export kontrollieren
-        run: test -s public/unternehmen.geojson
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v4
-        with:
-          name: github-pages
-          path: public/
   deploy:
-    needs: build
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
-          artifact_name: github-pages
+          python-version: '3.12'
+      - run: python 02_Data_Export/export_geojson.py
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+      - uses: actions/deploy-pages@v4
+        id: deployment
