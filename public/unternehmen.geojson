@@ -1,0 +1,873 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "id": 1,
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          6.96,
+          51.01
+        ]
+      },
+      "properties": {
+        "company_id": 1,
+        "location_id": 1,
+        "name": "Ford-Werke GmbH",
+        "website": "https://www.ford.de",
+        "description": "Fahrzeughersteller; Testdatensatz mit ungefähren Koordinaten.",
+        "size": null,
+        "city": "Köln-Niehl",
+        "postal_code": null,
+        "address_line_1": null,
+        "address_line_2": null,
+        "state_province_region": "Nordrhein-Westfalen",
+        "country_code": "DE",
+        "roles": "OEM",
+        "categories": "Fahrzeugherstellung, Antriebs- und Energiesysteme",
+        "subcategories": "Pkw, Elektroantriebe"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": 2,
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          8.36,
+          51.68
+        ]
+      },
+      "properties": {
+        "company_id": 2,
+        "location_id": 2,
+        "name": "FORVIA HELLA",
+        "website": "https://www.hella.com",
+        "description": "Fahrzeugbeleuchtung und Elektronik; Testdatensatz mit ungefähren Koordinaten.",
+        "size": null,
+        "city": "Lippstadt",
+        "postal_code": null,
+        "address_line_1": null,
+        "address_line_2": null,
+        "state_province_region": "Nordrhein-Westfalen",
+        "country_code": "DE",
+        "roles": "Tier 1",
+        "categories": "Elektronik, Software und Fahrzeugvernetzung",
+        "subcategories": "Fahrzeugbeleuchtung, Fahrzeugelektronik"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": 3,
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          7.05,
+          50.9
+        ]
+      },
+      "properties": {
+        "company_id": 3,
+        "location_id": 3,
+        "name": "DEUTZ AG",
+        "website": "https://www.deutz.com",
+        "description": "Antriebssysteme; Testdatensatz mit ungefähren Koordinaten.",
+        "size": null,
+        "city": "Köln-Porz",
+        "postal_code": null,
+        "address_line_1": null,
+        "address_line_2": null,
+        "state_province_region": "Nordrhein-Westfalen",
+        "country_code": "DE",
+        "roles": "Tier 1",
+        "categories": "Antriebs- und Energiesysteme",
+        "subcategories": "Verbrennungsmotoren, Elektroantriebe"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": 4,
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          6.07,
+          50.78
+        ]
+      },
+      "properties": {
+        "company_id": 4,
+        "location_id": 4,
+        "name": "fka GmbH",
+        "website": "https://fka.de",
+        "description": "Fahrzeugentwicklung und Erprobung; Testdatensatz mit ungefähren Koordinaten.",
+        "size": null,
+        "city": "Aachen",
+        "postal_code": null,
+        "address_line_1": null,
+        "address_line_2": null,
+        "state_province_region": "Nordrhein-Westfalen",
+        "country_code": "DE",
+        "roles": "Entwicklungsdienstleister",
+        "categories": "Entwicklung, Prüfung und Validierung",
+        "subcategories": "Fahrzeugentwicklung, Prüfung und Validierung"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": 5,
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          6.75,
+          51.5
+        ]
+      },
+      "properties": {
+        "company_id": 5,
+        "location_id": 5,
+        "name": "thyssenkrupp Steel Europe AG",
+        "website": "https://www.thyssenkrupp-steel.com",
+        "description": "Stahlwerkstoffe; Testdatensatz mit ungefähren Koordinaten.",
+        "size": null,
+        "city": "Duisburg",
+        "postal_code": null,
+        "address_line_1": null,
+        "address_line_2": null,
+        "state_province_region": "Nordrhein-Westfalen",
+        "country_code": "DE",
+        "roles": "Tier 2",
+        "categories": "Mechanische Komponenten, Werkstoffe und Fertigung",
+        "subcategories": "Stahl und Metallwerkstoffe"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": 6,
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          7.49,
+          51.53
+        ]
+      },
+      "properties": {
+        "company_id": 5,
+        "location_id": 6,
+        "name": "thyssenkrupp Steel Europe AG",
+        "website": "https://www.thyssenkrupp-steel.com",
+        "description": "Stahlwerkstoffe; Testdatensatz mit ungefähren Koordinaten.",
+        "size": null,
+        "city": "Dortmund",
+        "postal_code": null,
+        "address_line_1": null,
+        "address_line_2": null,
+        "state_province_region": "Nordrhein-Westfalen",
+        "country_code": "DE",
+        "roles": "Tier 2",
+        "categories": "Mechanische Komponenten, Werkstoffe und Fertigung",
+        "subcategories": "Stahl und Metallwerkstoffe"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": 7,
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          6.8,
+          51.26
+        ]
+      },
+      "properties": {
+        "company_id": 6,
+        "location_id": 7,
+        "name": "Mercedes-Benz",
+        "website": "https://www.mercedes-benz.com",
+        "description": "Transporterproduktion; Testdatensatz, Standort und Zuordnung vorläufig.",
+        "size": null,
+        "city": "Düsseldorf",
+        "postal_code": null,
+        "address_line_1": null,
+        "address_line_2": null,
+        "state_province_region": "Nordrhein-Westfalen",
+        "country_code": "DE",
+        "roles": "OEM",
+        "categories": "Fahrzeugherstellung",
+        "subcategories": "Nutzfahrzeuge"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": 8,
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          6.87,
+          50.93
+        ]
+      },
+      "properties": {
+        "company_id": 7,
+        "location_id": 8,
+        "name": "Toyota Gazoo Racing Europe",
+        "website": "https://www.tgr-europe.com",
+        "description": "Fahrzeugentwicklung und Motorsport; Testdatensatz, Standort und Zuordnung vorläufig.",
+        "size": null,
+        "city": "Köln",
+        "postal_code": null,
+        "address_line_1": null,
+        "address_line_2": null,
+        "state_province_region": "Nordrhein-Westfalen",
+        "country_code": "DE",
+        "roles": "Entwicklungsdienstleister",
+        "categories": "Entwicklung, Prüfung und Validierung",
+        "subcategories": "Fahrzeugentwicklung, Prüfung und Validierung"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": 9,
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          8.75,
+          51.73
+        ]
+      },
+      "properties": {
+        "company_id": 8,
+        "location_id": 9,
+        "name": "BENTELER Automotive",
+        "website": "https://www.benteler.com",
+        "description": "Fahrwerk und Strukturbauteile; Testdatensatz, Standort und Zuordnung vorläufig.",
+        "size": null,
+        "city": "Paderborn",
+        "postal_code": null,
+        "address_line_1": null,
+        "address_line_2": null,
+        "state_province_region": "Nordrhein-Westfalen",
+        "country_code": "DE",
+        "roles": "Tier 1",
+        "categories": "Fahrwerk, Karosserie und Innenraum, Mechanische Komponenten, Werkstoffe und Fertigung",
+        "subcategories": "Karosserie, Fahrwerk, Mechanische Bauteile"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": 10,
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          7.91,
+          51.13
+        ]
+      },
+      "properties": {
+        "company_id": 9,
+        "location_id": 10,
+        "name": "KIRCHHOFF Automotive",
+        "website": "https://www.kirchhoff-automotive.com",
+        "description": "Karosserie und Leichtbau; Testdatensatz, Standort und Zuordnung vorläufig.",
+        "size": null,
+        "city": "Attendorn",
+        "postal_code": null,
+        "address_line_1": null,
+        "address_line_2": null,
+        "state_province_region": "Nordrhein-Westfalen",
+        "country_code": "DE",
+        "roles": "Tier 1",
+        "categories": "Fahrwerk, Karosserie und Innenraum, Mechanische Komponenten, Werkstoffe und Fertigung",
+        "subcategories": "Karosserie, Mechanische Bauteile"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": 11,
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          7.92,
+          51.12
+        ]
+      },
+      "properties": {
+        "company_id": 10,
+        "location_id": 11,
+        "name": "Mubea",
+        "website": "https://www.mubea.com",
+        "description": "Feder- und Leichtbaukomponenten; Testdatensatz, Standort und Zuordnung vorläufig.",
+        "size": null,
+        "city": "Attendorn",
+        "postal_code": null,
+        "address_line_1": null,
+        "address_line_2": null,
+        "state_province_region": "Nordrhein-Westfalen",
+        "country_code": "DE",
+        "roles": "Tier 1",
+        "categories": "Fahrwerk, Karosserie und Innenraum, Mechanische Komponenten, Werkstoffe und Fertigung",
+        "subcategories": "Fahrwerk, Mechanische Bauteile"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": 12,
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          7.9,
+          51.14
+        ]
+      },
+      "properties": {
+        "company_id": 11,
+        "location_id": 12,
+        "name": "GEDIA Automotive Group",
+        "website": "https://www.gedia.com",
+        "description": "Karosserie- und Strukturbauteile; Testdatensatz, Standort und Zuordnung vorläufig.",
+        "size": null,
+        "city": "Attendorn",
+        "postal_code": null,
+        "address_line_1": null,
+        "address_line_2": null,
+        "state_province_region": "Nordrhein-Westfalen",
+        "country_code": "DE",
+        "roles": "Tier 1",
+        "categories": "Fahrwerk, Karosserie und Innenraum, Mechanische Komponenten, Werkstoffe und Fertigung",
+        "subcategories": "Karosserie, Mechanische Bauteile"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": 13,
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          7.05,
+          51.34
+        ]
+      },
+      "properties": {
+        "company_id": 12,
+        "location_id": 13,
+        "name": "Huf Group",
+        "website": "https://www.huf-group.com",
+        "description": "Zugangs- und Schließsysteme; Testdatensatz, Standort und Zuordnung vorläufig.",
+        "size": null,
+        "city": "Velbert",
+        "postal_code": null,
+        "address_line_1": null,
+        "address_line_2": null,
+        "state_province_region": "Nordrhein-Westfalen",
+        "country_code": "DE",
+        "roles": "Tier 1",
+        "categories": "Fahrwerk, Karosserie und Innenraum, Elektronik, Software und Fahrzeugvernetzung",
+        "subcategories": "Karosserie, Fahrzeugelektronik"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": 14,
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          7.65,
+          51.23
+        ]
+      },
+      "properties": {
+        "company_id": 13,
+        "location_id": 14,
+        "name": "KOSTAL",
+        "website": "https://www.kostal.com",
+        "description": "Elektronik und Elektromobilität; Testdatensatz, Standort und Zuordnung vorläufig.",
+        "size": null,
+        "city": "Lüdenscheid",
+        "postal_code": null,
+        "address_line_1": null,
+        "address_line_2": null,
+        "state_province_region": "Nordrhein-Westfalen",
+        "country_code": "DE",
+        "roles": "Tier 1",
+        "categories": "Antriebs- und Energiesysteme, Elektronik, Software und Fahrzeugvernetzung",
+        "subcategories": "Elektroantriebe, Fahrzeugelektronik"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": 15,
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          7.06,
+          51.33
+        ]
+      },
+      "properties": {
+        "company_id": 14,
+        "location_id": 15,
+        "name": "WITTE Automotive",
+        "website": "https://www.witte-automotive.com",
+        "description": "Schließsysteme; Testdatensatz, Standort und Zuordnung vorläufig.",
+        "size": null,
+        "city": "Velbert",
+        "postal_code": null,
+        "address_line_1": null,
+        "address_line_2": null,
+        "state_province_region": "Nordrhein-Westfalen",
+        "country_code": "DE",
+        "roles": "Tier 1",
+        "categories": "Fahrwerk, Karosserie und Innenraum, Mechanische Komponenten, Werkstoffe und Fertigung",
+        "subcategories": "Karosserie, Mechanische Bauteile"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": 16,
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          6.82,
+          51.22
+        ]
+      },
+      "properties": {
+        "company_id": 15,
+        "location_id": 16,
+        "name": "ZF",
+        "website": "https://www.zf.com",
+        "description": "Fahrwerks- und Antriebstechnik; Testdatensatz, Standort und Zuordnung vorläufig.",
+        "size": null,
+        "city": "Düsseldorf",
+        "postal_code": null,
+        "address_line_1": null,
+        "address_line_2": null,
+        "state_province_region": "Nordrhein-Westfalen",
+        "country_code": "DE",
+        "roles": "Tier 1",
+        "categories": "Antriebs- und Energiesysteme, Fahrwerk, Karosserie und Innenraum",
+        "subcategories": "Elektroantriebe, Fahrwerk"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": 17,
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          7.22,
+          50.84
+        ]
+      },
+      "properties": {
+        "company_id": 16,
+        "location_id": 17,
+        "name": "GKN Automotive",
+        "website": "https://www.gknautomotive.com",
+        "description": "Antriebsstrang; Testdatensatz, Standort und Zuordnung vorläufig.",
+        "size": null,
+        "city": "Lohmar",
+        "postal_code": null,
+        "address_line_1": null,
+        "address_line_2": null,
+        "state_province_region": "Nordrhein-Westfalen",
+        "country_code": "DE",
+        "roles": "Tier 1",
+        "categories": "Antriebs- und Energiesysteme, Mechanische Komponenten, Werkstoffe und Fertigung",
+        "subcategories": "Elektroantriebe, Mechanische Bauteile"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": 18,
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          6.11,
+          50.76
+        ]
+      },
+      "properties": {
+        "company_id": 17,
+        "location_id": 18,
+        "name": "FEV Group",
+        "website": "https://www.fev.com",
+        "description": "Antriebsentwicklung und Prüfung; Testdatensatz, Standort und Zuordnung vorläufig.",
+        "size": null,
+        "city": "Aachen",
+        "postal_code": null,
+        "address_line_1": null,
+        "address_line_2": null,
+        "state_province_region": "Nordrhein-Westfalen",
+        "country_code": "DE",
+        "roles": "Entwicklungsdienstleister",
+        "categories": "Antriebs- und Energiesysteme, Entwicklung, Prüfung und Validierung",
+        "subcategories": "Verbrennungsmotoren, Elektroantriebe, Batteriesysteme, Fahrzeugentwicklung, Prüfung und Validierung"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": 19,
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          6.88,
+          50.95
+        ]
+      },
+      "properties": {
+        "company_id": 18,
+        "location_id": 19,
+        "name": "Bertrandt",
+        "website": "https://www.bertrandt.com",
+        "description": "Entwicklungsdienstleistungen; Testdatensatz, Standort und Zuordnung vorläufig.",
+        "size": null,
+        "city": "Köln",
+        "postal_code": null,
+        "address_line_1": null,
+        "address_line_2": null,
+        "state_province_region": "Nordrhein-Westfalen",
+        "country_code": "DE",
+        "roles": "Entwicklungsdienstleister",
+        "categories": "Elektronik, Software und Fahrzeugvernetzung, Entwicklung, Prüfung und Validierung",
+        "subcategories": "Software, Fahrzeugentwicklung, Prüfung und Validierung"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": 20,
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          6.91,
+          50.96
+        ]
+      },
+      "properties": {
+        "company_id": 19,
+        "location_id": 20,
+        "name": "EDAG Engineering",
+        "website": "https://www.edag.com",
+        "description": "Engineering und Fahrzeugentwicklung; Testdatensatz, Standort und Zuordnung vorläufig.",
+        "size": null,
+        "city": "Köln",
+        "postal_code": null,
+        "address_line_1": null,
+        "address_line_2": null,
+        "state_province_region": "Nordrhein-Westfalen",
+        "country_code": "DE",
+        "roles": "Entwicklungsdienstleister",
+        "categories": "Elektronik, Software und Fahrzeugvernetzung, Maschinen-, Anlagenbau und Automatisierung, Entwicklung, Prüfung und Validierung",
+        "subcategories": "Software, Produktionsanlagen, Fahrzeugentwicklung"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": 21,
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          6.98,
+          50.92
+        ]
+      },
+      "properties": {
+        "company_id": 20,
+        "location_id": 21,
+        "name": "TÜV Rheinland",
+        "website": "https://www.tuv.com",
+        "description": "Fahrzeugprüfung; Testdatensatz, Standort und Zuordnung vorläufig.",
+        "size": null,
+        "city": "Köln",
+        "postal_code": null,
+        "address_line_1": null,
+        "address_line_2": null,
+        "state_province_region": "Nordrhein-Westfalen",
+        "country_code": "DE",
+        "roles": "Entwicklungsdienstleister",
+        "categories": "Entwicklung, Prüfung und Validierung",
+        "subcategories": "Prüfung und Validierung"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": 22,
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          7.34,
+          51.44
+        ]
+      },
+      "properties": {
+        "company_id": 21,
+        "location_id": 22,
+        "name": "Schuler",
+        "website": "https://www.schulergroup.com",
+        "description": "Umformtechnik und Pressen; Testdatensatz, Standort und Zuordnung vorläufig.",
+        "size": null,
+        "city": "Witten",
+        "postal_code": null,
+        "address_line_1": null,
+        "address_line_2": null,
+        "state_province_region": "Nordrhein-Westfalen",
+        "country_code": "DE",
+        "roles": "Anlagen- und Maschinenlieferant",
+        "categories": "Maschinen-, Anlagenbau und Automatisierung",
+        "subcategories": "Produktionsanlagen, Automatisierung"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": 23,
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          6.44,
+          51.18
+        ]
+      },
+      "properties": {
+        "company_id": 22,
+        "location_id": 23,
+        "name": "SMS group",
+        "website": "https://www.sms-group.com",
+        "description": "Anlagen für Metallverarbeitung; Testdatensatz, Standort und Zuordnung vorläufig.",
+        "size": null,
+        "city": "Mönchengladbach",
+        "postal_code": null,
+        "address_line_1": null,
+        "address_line_2": null,
+        "state_province_region": "Nordrhein-Westfalen",
+        "country_code": "DE",
+        "roles": "Anlagen- und Maschinenlieferant",
+        "categories": "Maschinen-, Anlagenbau und Automatisierung, Mechanische Komponenten, Werkstoffe und Fertigung",
+        "subcategories": "Produktionsanlagen, Stahl und Metallwerkstoffe"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": 24,
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          8.51,
+          51.88
+        ]
+      },
+      "properties": {
+        "company_id": 23,
+        "location_id": 24,
+        "name": "Beckhoff Automation",
+        "website": "https://www.beckhoff.com",
+        "description": "Industrielle Automatisierung; Testdatensatz, Standort und Zuordnung vorläufig.",
+        "size": null,
+        "city": "Verl",
+        "postal_code": null,
+        "address_line_1": null,
+        "address_line_2": null,
+        "state_province_region": "Nordrhein-Westfalen",
+        "country_code": "DE",
+        "roles": "Anlagen- und Maschinenlieferant",
+        "categories": "Elektronik, Software und Fahrzeugvernetzung, Maschinen-, Anlagenbau und Automatisierung",
+        "subcategories": "Software, Automatisierung"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": 25,
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          9.09,
+          51.94
+        ]
+      },
+      "properties": {
+        "company_id": 24,
+        "location_id": 25,
+        "name": "Phoenix Contact",
+        "website": "https://www.phoenixcontact.com",
+        "description": "Verbindungstechnik und Ladeinfrastruktur; Testdatensatz, Standort und Zuordnung vorläufig.",
+        "size": null,
+        "city": "Blomberg",
+        "postal_code": null,
+        "address_line_1": null,
+        "address_line_2": null,
+        "state_province_region": "Nordrhein-Westfalen",
+        "country_code": "DE",
+        "roles": "Tier 2",
+        "categories": "Elektronik, Software und Fahrzeugvernetzung, Maschinen-, Anlagenbau und Automatisierung",
+        "subcategories": "Fahrzeugelektronik, Automatisierung"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": 26,
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          8.91,
+          52.31
+        ]
+      },
+      "properties": {
+        "company_id": 25,
+        "location_id": 26,
+        "name": "WAGO",
+        "website": "https://www.wago.com",
+        "description": "Elektrische Verbindungstechnik; Testdatensatz, Standort und Zuordnung vorläufig.",
+        "size": null,
+        "city": "Minden",
+        "postal_code": null,
+        "address_line_1": null,
+        "address_line_2": null,
+        "state_province_region": "Nordrhein-Westfalen",
+        "country_code": "DE",
+        "roles": "Tier 2",
+        "categories": "Elektronik, Software und Fahrzeugvernetzung, Maschinen-, Anlagenbau und Automatisierung",
+        "subcategories": "Fahrzeugelektronik, Automatisierung"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": 27,
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          9.11,
+          52.08
+        ]
+      },
+      "properties": {
+        "company_id": 26,
+        "location_id": 27,
+        "name": "Lenze",
+        "website": "https://www.lenze.com",
+        "description": "Antriebs- und Automatisierungstechnik; Testdatensatz, Standort und Zuordnung vorläufig.",
+        "size": null,
+        "city": "Extertal",
+        "postal_code": null,
+        "address_line_1": null,
+        "address_line_2": null,
+        "state_province_region": "Nordrhein-Westfalen",
+        "country_code": "DE",
+        "roles": "Anlagen- und Maschinenlieferant",
+        "categories": "Maschinen-, Anlagenbau und Automatisierung",
+        "subcategories": "Produktionsanlagen, Automatisierung"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": 28,
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          8.11,
+          51.93
+        ]
+      },
+      "properties": {
+        "company_id": 27,
+        "location_id": 28,
+        "name": "Aumann",
+        "website": "https://www.aumann.com",
+        "description": "Produktionsanlagen für Elektromobilität; Testdatensatz, Standort und Zuordnung vorläufig.",
+        "size": null,
+        "city": "Beelen",
+        "postal_code": null,
+        "address_line_1": null,
+        "address_line_2": null,
+        "state_province_region": "Nordrhein-Westfalen",
+        "country_code": "DE",
+        "roles": "Anlagen- und Maschinenlieferant",
+        "categories": "Antriebs- und Energiesysteme, Maschinen-, Anlagenbau und Automatisierung",
+        "subcategories": "Elektroantriebe, Produktionsanlagen, Automatisierung"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": 29,
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          8.62,
+          52.38
+        ]
+      },
+      "properties": {
+        "company_id": 28,
+        "location_id": 29,
+        "name": "HARTING",
+        "website": "https://www.harting.com",
+        "description": "Industrielle Steckverbinder; Testdatensatz, Standort und Zuordnung vorläufig.",
+        "size": null,
+        "city": "Espelkamp",
+        "postal_code": null,
+        "address_line_1": null,
+        "address_line_2": null,
+        "state_province_region": "Nordrhein-Westfalen",
+        "country_code": "DE",
+        "roles": "Tier 2",
+        "categories": "Elektronik, Software und Fahrzeugvernetzung, Maschinen-, Anlagenbau und Automatisierung",
+        "subcategories": "Fahrzeugelektronik, Automatisierung"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": 30,
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          8.45,
+          52.01
+        ]
+      },
+      "properties": {
+        "company_id": 29,
+        "location_id": 30,
+        "name": "Böllhoff",
+        "website": "https://www.boellhoff.com",
+        "description": "Verbindungselemente und Montagetechnik; Testdatensatz, Standort und Zuordnung vorläufig.",
+        "size": null,
+        "city": "Bielefeld",
+        "postal_code": null,
+        "address_line_1": null,
+        "address_line_2": null,
+        "state_province_region": "Nordrhein-Westfalen",
+        "country_code": "DE",
+        "roles": "Tier 2",
+        "categories": "Maschinen-, Anlagenbau und Automatisierung, Mechanische Komponenten, Werkstoffe und Fertigung",
+        "subcategories": "Produktionsanlagen, Mechanische Bauteile"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": 31,
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          7.43,
+          51.4
+        ]
+      },
+      "properties": {
+        "company_id": 30,
+        "location_id": 31,
+        "name": "DÖRKEN",
+        "website": "https://www.doerken.com",
+        "description": "Oberflächenschutz; Testdatensatz, Standort und Zuordnung vorläufig.",
+        "size": null,
+        "city": "Herdecke",
+        "postal_code": null,
+        "address_line_1": null,
+        "address_line_2": null,
+        "state_province_region": "Nordrhein-Westfalen",
+        "country_code": "DE",
+        "roles": "Tier 2",
+        "categories": "Mechanische Komponenten, Werkstoffe und Fertigung",
+        "subcategories": "Stahl und Metallwerkstoffe, Mechanische Bauteile"
+      }
+    }
+  ]
+}
