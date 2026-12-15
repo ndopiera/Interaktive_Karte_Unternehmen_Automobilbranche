@@ -132,6 +132,27 @@ class Veroeffentlichung(unittest.TestCase):
         self.assertEqual(r['commit'],head)
         self.assertEqual(self.git_lokal(self.remote_dir,'rev-parse','main'),head)
 
+    def test_nur_push_wiederholung_ohne_neuen_commit(self):
+        git=self.repo();self.freigeben();stand=git_vorschau(self.db)
+        start=git.info()['head'];run=git._run
+        self.assertEqual(git.ausstehende_commits(),{'voraus':0,'hinter':0})
+        with self.assertRaisesRegex(GitFehler,'Kein passender'):
+            git.veroeffentlichen(stand,'Test',nur_push=True)
+        self.assertEqual(git.info()['head'],start)
+        def fail(*args,**kwargs):
+            if args[0]=='push':raise GitFehler('Testfehler')
+            return run(*args,**kwargs)
+        with patch.object(git,'_run',side_effect=fail):
+            with self.assertRaisesRegex(GitFehler,'lokale Commit'):git.veroeffentlichen(stand,'Test')
+        head=git.info()['head']
+        self.assertEqual(git.ausstehende_commits(),{'voraus':1,'hinter':0})
+        git.verbindung_pruefen()
+        self.assertEqual(self.git_lokal(self.remote_dir,'rev-parse','main'),start)
+        r=git.veroeffentlichen(git_vorschau(self.db),'Test erneut',nur_push=True)
+        self.assertEqual(r['commit'],head)
+        self.assertEqual(self.git_lokal(self.remote_dir,'rev-parse','main'),head)
+        self.assertEqual(git.ausstehende_commits(),{'voraus':0,'hinter':0})
+
     def test_workflow_nicht_committet(self):
         git=self.repo();self.freigeben();(self.repo_dir/WORKFLOW).write_text('alt')
         with self.assertRaisesRegex(GitFehler,'noch nicht eingecheckt'):git.veroeffentlichen(git_vorschau(self.db),'Test')

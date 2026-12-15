@@ -1,13 +1,13 @@
 # Unternehmenskarte Automobilbranche – Unternehmensverwaltung
 
-Lokal ausführbare Unternehmensverwaltung, Version 12. Die Datenbank, SQL-Dateien, Datenbankzugriffe, Ausgabedateien, Verwaltungsoberfläche und KI-Abfrage wurden aufeinander abgestimmt.
+Lokal ausführbare Unternehmensverwaltung, Version 13. Die Datenbank, SQL-Dateien, Datenbankzugriffe, Ausgabedateien, Verwaltungsoberfläche und KI-Abfrage wurden aufeinander abgestimmt.
 
 ## Start unter Windows
 
 1. Bisherige Anwendung und DB Browser schließen. Alte Datenbank separat sichern, insbesondere wenn bereits eigene Unternehmen erfasst wurden.
 2. ZIP zunächst separat entpacken. Die Programmdateien in den Hauptordner des bestehenden GitHub-Desktop-Repositorys übernehmen (nicht den äußeren ZIP-Ordner hineinlegen). Eigene Datenbank, lokale KI-Anweisungen und den vorhandenen `.git`-Ordner unbedingt erhalten. Für die reine Dateneingabe ist auch ein separater Ordner möglich; Veröffentlichung benötigt das geklonte Repository.
 3. Python 3.11 oder 3.12 installieren, falls noch nicht vorhanden (https://www.python.org/downloads/).
-4. `02_Data_Management/Start_Windows.bat` öffnen. Das Skript richtet eine virtuelle Python-Umgebung ein, installiert die Abhängigkeiten und startet Streamlit lokal. Bei Bedarf http://localhost:8501 im Browser öffnen.
+4. `02_Data_Management/Start_Windows.bat` öffnen. Das Skript richtet eine kurze, lokale virtuelle Python-Umgebung unter `%LOCALAPPDATA%\AutoKarte\venv` außerhalb des Git-Repositorys ein, installiert die Abhängigkeiten, prüft die DLL-Importe und startet Streamlit lokal. Bei Bedarf http://localhost:8501 im Browser öffnen.
 5. In **Dateneingabe** entweder die Felder manuell ausfüllen oder nach Einrichten von THKI den Unternehmensnamen eingeben und **Mit KI ausfüllen** anklicken.
 
 ## KI-Wissensabfrage über THKI
@@ -144,3 +144,33 @@ Dokumentation:
 - Neue manuelle Sicherungen und automatische Sicherungen vor Veröffentlichungen, Schema- und Klassifikationsupdates liegen unter `01_Database/backups/`. Der Ordner wird bei Bedarf automatisch erstellt. Alte Sicherungen im bisherigen `backups/`-Ordner werden nicht verschoben oder gelöscht. Die Datensicherungsübersicht zeigt beide Speicherorte und erlaubt den Download aus beiden Ordnern. Alte Sicherungen können bei geschlossener Anwendung manuell verschoben werden, sofern keine gleichnamige Datei überschrieben wird.
 - Beide Sicherungsordner sind von Git ausgeschlossen. Bereits in Git eingecheckte Dateien werden durch `.gitignore` nicht nachträglich entfernt. Keine Backups absichtlich committen.
 - Die mitgelieferte Datenbank und das Schema sind gegenüber Version 11 unverändert. Beim Update die eigene Datenbank, lokale KI-Anweisungen, vorhandene Backups und den `.git`-Ordner erhalten.
+
+
+## Version 13 – Windows-Pfadlängen
+
+Bei tief verschachtelten Repository-Pfaden (z. B. OneDrive) kann der Import von `pyarrow._compute` mit einem DLL-Pfadlängenfehler scheitern. Die neue `02_Data_Management/Start_Windows.bat` nutzt deshalb `%LOCALAPPDATA%\AutoKarte\venv` statt der bisherigen `.venv` im Repository. Die Anwendung wird weiterhin aus dem ursprünglichen Repository gestartet. Die Umgebung wird pro Windows-Benutzer für diese Anwendung gemeinsam genutzt. Beim ersten Start werden die Pakete neu installiert; Internetzugang ist erforderlich. Vor dem Streamlit-Start werden `pandas`, `pyarrow.compute` und `streamlit` testweise importiert.
+
+Für das Update von Version 12 reicht es aus, die Anwendung zu beenden und die neue Startdatei zu übernehmen. Die alte `.venv` kann nach erfolgreichem Neustart optional gelöscht werden, sofern sie ausschließlich zu dieser Anwendung gehört. Sie wird nicht mehr verwendet und bleibt von Git ausgeschlossen. Die Datenbank, lokale KI-Anweisungen, Sicherungen und das Repository bleiben unverändert. Falls auch die neue Umgebung nicht funktioniert, bitte den vollständigen Fehler aus dem Startfenster prüfen. Die Änderung wurde nicht auf Windows ausgeführt.
+
+## Version 14 – GitHub-Authentifizierung und erneuter Push
+
+Die bisherige lokale Git-Integration bleibt erhalten. Unter **Systemverwaltung → GitHub** wird das Repository automatisch aus `origin` erkannt. Zwei Anmeldeverfahren stehen zur Verfügung:
+
+- **Lokale Git-Anmeldung:** vorhandene Git-Zugangsdaten (Git Credential Manager oder SSH), wie bisher. Die Anwendung öffnet keine interaktiven Login-Dialoge. Bei Bedarf GitHub Desktop bzw. die Git-Kommandozeile zur Anmeldung verwenden.
+- **GitHub-Token:** einen Fine-grained Personal Access Token unter https://github.com/settings/personal-access-tokens/new erstellen. Nur das eigene Karten-Repository auswählen; Repository permission **Contents: Read and write**, Metadata read-only. Actions-Schreibrechte sind nicht erforderlich, weil der bestehende Workflow auf einen Push der Datenbankdatei reagiert. Organisationsrichtlinien, Branch-Schutz und Ablaufdatum beachten. Der Token-Modus setzt ein HTTPS-Remote auf `github.com` ohne eingebettete Zugangsdaten voraus. Für SSH die lokale Anmeldung nutzen.
+
+Token eingeben, optional **Token im Windows-Anmeldeinformationsspeicher speichern** aktivieren und **GitHub-Einstellungen speichern** wählen. Ohne Häkchen ist der Token nur für die Streamlit-Sitzung gültig. Unter Windows speichert die Anwendung den Token ausschließlich im Windows Credential Locker (Keyring), getrennt pro Repository; beim Neustart wird ein dort gespeicherter Token automatisch aktiviert. Außerhalb von Windows ist nur Sitzungsspeicherung verfügbar. Ein leer gelassenes Token-Feld behält den bereits aktiven Token. Beim Speichern der lokalen Git-Anmeldung wird der in dieser Anwendung hinterlegte Token entfernt; die regulären Git-Credential-Manager-Zugangsdaten bleiben unberührt. Es wird keine Klartext-Datei geschrieben, kein Token in die Remote-URL eingefügt und kein Git-Konfigurationswert dauerhaft verändert. Der Netzwerkprozess erhält den Token über eine temporäre Umgebungsvariable und einen Git-Credential-Helper; ausschließlich vertrauenswürdige lokale Repositorys und Git-Installationen verwenden. Der Token wird nicht in den Commit, die SQLite-Datenbank oder die ZIP geschrieben. Bei Verdacht auf Verlust den Token auf GitHub widerrufen.
+
+**Verbindung überprüfen (Push-Trockenlauf)** führt `git push --dry-run` aus, ohne den Remote-Branch zu ändern. Dies ist ein Test des Git-Push-Wegs, keine Garantie für alle serverseitigen Regeln eines echten Pushs. Bei Fehlern werden bereinigte Git-Meldungen angezeigt. Die Zahl der nicht übertragenen/fehlenden Commits basiert zunächst auf dem zuletzt lokal bekannten `origin/main`, wird vor dem eigentlichen Push durch Fetch neu überprüft.
+
+### Bereits fehlgeschlagener Push (z. B. Commit cc317c63cdeb)
+
+1. Streamlit beenden und die eigene Datenbank sowie den `.git`-Ordner beibehalten. Die neuen Programmdateien in das bestehende Repository übernehmen. **Noch keinen weiteren Commit erstellen**, solange ein einzelner Datenbank-Commit aussteht; sonst kann die Schutzprüfung die Wiederholung blockieren. Der Workflow und die Datenbankstruktur sind gegenüber Version 13 unverändert.
+2. `02_Data_Management/Start_Windows.bat` starten. Diese installiert die zusätzliche Windows-Abhängigkeit `keyring` automatisch in die bereits verwendete externe Python-Umgebung.
+3. Unter Systemverwaltung → GitHub die gewünschte Anmeldung speichern und den Push-Trockenlauf testen.
+4. Unter Veröffentlichung den unveränderten Datenbankstand erneut vorbereiten und den Datenabgleich bestätigen. **Vorhandenen Datenbank-Commit erneut pushen** anklicken. Die Anwendung prüft, dass genau ein eigener ausstehender reiner Datenbank-Commit zum geprüften Stand und zum aktuellen Remote-Branch passt. Sie erstellt bei diesem Knopf niemals einen weiteren Commit. Bei veränderter Datenbank, fremden Commits oder Konflikten den Stand in GitHub Desktop klären. Kein Force-Push, Reset oder automatisches Merge.
+5. Nach erfolgreichem Push GitHub Actions kontrollieren. Danach können die neuen Programmdateien wie üblich über GitHub Desktop separat committet und gepusht werden.
+
+Die vollständige Datenbank bleibt Git-versioniert und bei öffentlichem Repository öffentlich; der GeoJSON-Export bleibt auf freigegebene Standorte begrenzt. Keine Schlüssel oder vertraulichen Angaben in die Datenbank eintragen. 40 automatisierte Tests einschließlich echter lokaler Git-Vorgänge, Credential-Helper-Aufruf mit synthetischem Token, simulierter Windows-Tresor-Operationen und bereinigter Fehlermeldungen wurden erfolgreich ausgeführt. Echter GitHub-Login, Windows-Tresor und Streamlit-Darstellung sind noch vor Ort zu testen. Keine Datenbankmigration erforderlich.
+
+Dokumentation: https://git-scm.com/docs/gitcredentials, https://docs.github.com/de/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens, https://keyring.readthedocs.io/en/stable/.

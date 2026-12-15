@@ -28,7 +28,7 @@ verwaltung, veroeffentlichung, system = st.tabs(['Unternehmensverwaltung','Verö
 with verwaltung:
     uebersicht, eingabe, freigabe, pflege, quellen = st.tabs(['Übersicht','Dateneingabe','Datenfreigabe','Datenpflege','Quellenübersicht'])
 with system:
-    ki, klassifikationen, datensicherung = st.tabs(['KI','Klassifikationen','Datensicherung'])
+    ki, github, klassifikationen, datensicherung = st.tabs(['KI','GitHub','Klassifikationen','Datensicherung'])
 # Alle Tab-Inhalte werden weiterhin pro Lauf erzeugt. Die KI-Einstellungen
 # müssen vor dem Eingabeformular gelesen werden, auch wenn der KI-Tab verborgen ist.
 with ki:
@@ -494,6 +494,66 @@ with klassifikationen:
 # Lokale Git-Veröffentlichung; Netzwerkzugriffe nur nach Knopfdruck.
 from veroeffentlichung import LokalesGit, GitFehler, sichere_datenbank, git_vorschau, ROOT
 
+from github_auth import lade_token, speichere_token, loesche_token, pruefe_token
+
+# Gemeinsame, pro Repository getrennte Authentifizierung für Einstellungen und Veröffentlichung.
+git=None; info=None; git_fehler=None; auth={'modus':'lokal','token':'','dauerhaft':False}
+try:
+    git=LokalesGit(); info=git.info()
+except (GitFehler, OSError, ValueError) as e:
+    git_fehler=str(e)
+with github:
+    st.subheader('GitHub-Einstellungen')
+    if not info:
+        st.warning(git_fehler or 'Lokales Git-Repository nicht gefunden.')
+    else:
+        repo=info['repository']; repo_key=repo.lower()
+        st.write('**Repository:** '+repo+' · **Branch:** '+info['branch'])
+        gespeicherte=ss.setdefault('github_auth_einstellungen',{})
+        if repo_key not in gespeicherte:
+            try:
+                vorhandener_token=lade_token(repo)
+                if vorhandener_token: vorhandener_token=pruefe_token(vorhandener_token)
+                gespeicherte[repo_key]={'modus':'token' if vorhandener_token else 'lokal','token':vorhandener_token,'dauerhaft':bool(vorhandener_token)}
+            except (RuntimeError, ValueError) as e:
+                st.warning(str(e)+' Lokale Git-Anmeldung ist aktiv; Token bei Bedarf neu eingeben.')
+                gespeicherte[repo_key]=dict(auth)
+        auth=gespeicherte[repo_key]
+        version=ss.get('github_auth_version',0)
+        prefix='github_auth_'+repo_key+'_'+str(version)
+        modus=st.radio('Authentifizierung',['lokal','token'],index=int(auth['modus']=='token'),format_func=lambda x:'Lokale Git-Anmeldung verwenden' if x=='lokal' else 'GitHub-Token verwenden',key=prefix+'_modus')
+        eingetragener_token=''; dauerhaft=False
+        if modus=='token':
+            eingetragener_token=st.text_input('GitHub Personal Access Token',type='password',key=prefix+'_pat',placeholder='github_pat_…',help='Leer lassen, um den bereits aktiven Token beizubehalten.')
+            if auth['token']: st.caption('Ein Token ist bereits hinterlegt. Er wird nicht angezeigt.')
+            dauerhaft=st.checkbox('Token im Windows-Anmeldeinformationsspeicher speichern',value=auth['dauerhaft'],disabled=os.name!='nt',key=prefix+'_dauerhaft')
+            st.caption('Ohne Häkchen bleibt der Token nur für diese Streamlit-Sitzung aktiv. Token-Anmeldung setzt einen HTTPS-origin voraus. Kein Schlüssel wird in Git, Datenbank oder Konfigurationsdateien geschrieben.')
+            st.link_button('GitHub-Token erstellen','https://github.com/settings/personal-access-tokens/new')
+            st.caption('Fine-grained Token: Zugriff nur auf dieses Repository; Contents: Read and write. Actions-Berechtigung ist für den Push-Auslöser nicht erforderlich.')
+        else:
+            st.caption('Git verwendet die bestehende Git-Anmeldung bzw. den Credential Manager. Beim Speichern wird ein zuvor in dieser Anwendung hinterlegter Token entfernt.')
+        if st.button('GitHub-Einstellungen speichern',type='primary',key=prefix+'_save'):
+            try:
+                token=pruefe_token(eingetragener_token or auth['token']) if modus=='token' else ''
+                if token:
+                    LokalesGit(token=token,token_repository=repo)._token_ziel()
+                if dauerhaft and token: speichere_token(repo,token)
+                elif auth['dauerhaft'] or modus=='lokal': loesche_token(repo)
+                gespeicherte[repo_key]={'modus':modus,'token':token,'dauerhaft':bool(dauerhaft and token)}
+                ss['github_auth_version']=version+1
+                ss['github_auth_meldung']='GitHub-Einstellungen gespeichert.'
+                st.rerun()
+            except (RuntimeError, ValueError, OSError) as e: st.error(str(e))
+        if ss.get('github_auth_meldung'): st.success(ss.pop('github_auth_meldung'))
+        st.caption('Aktive Anmeldung: '+('GitHub-Token' if auth['modus']=='token' else 'Lokale Git-Anmeldung')+'. Änderungen zuerst speichern.')
+        git=LokalesGit(token=auth['token'] if auth['modus']=='token' else '',token_repository=repo)
+        if st.button('Verbindung überprüfen (Push-Trockenlauf)',key='github_connection_test'):
+            try:
+                with st.spinner('GitHub-Verbindung prüfen …'): git.verbindung_pruefen()
+                st.success('Push-Trockenlauf erfolgreich. Keine Remote-Daten geändert. Branch-Schutz und serverseitige Regeln können einen echten Push dennoch verhindern.')
+            except (RuntimeError, ValueError, OSError) as e: st.error(str(e))
+        st.caption('Bei einem öffentlichen Repository ist ein reiner Lesezugriff kein Nachweis der Schreibberechtigung. Der Trockenlauf prüft den Push-Weg ohne tatsächlichen Push.')
+
 with veroeffentlichung:
     st.subheader('Veröffentlichung der Unternehmenskarte')
     st.caption('Der Export enthält ausschließlich freigegebene Unternehmen mit gültigen Standortkoordinaten. Nicht gespeicherte Eingaben bleiben unberücksichtigt.')
@@ -502,16 +562,20 @@ with veroeffentlichung:
     rechts.metric('Nicht freigegebene Unternehmen', len(companies)-counts['freigegeben'])
     st.divider()
     st.subheader('Lokales Git-Repository')
-    git=None; info=None
-    try:
-        git=LokalesGit(); info=git.info()
+    if info:
         a,b=st.columns(2)
         a.metric('Repository',info['repository'])
         b.metric('Branch',info['branch'])
         st.caption('Automatisch aus origin erkannt · Lokaler Commit: '+info['head'][:12])
+        st.caption('Aktive Anmeldung: '+('GitHub-Token' if auth['modus']=='token' else 'Lokale Git-Anmeldung')+' · Einstellungen unter Systemverwaltung → GitHub')
         if info['branch']!='main':st.warning('Bitte zuerst auf main wechseln.')
-    except (GitFehler, OSError, ValueError) as e:
-        st.warning(str(e)+' Die Anwendung muss im geklonten Repository liegen.')
+        try:
+            offen=git.ausstehende_commits()
+            if offen is not None:
+                st.caption(f"Lokal bekannter Stand von origin/main: {offen['voraus']} nicht übertragene / {offen['hinter']} fehlende Commits. Wird vor der Veröffentlichung aktuell geprüft.")
+        except (RuntimeError, ValueError, OSError): pass
+    else:
+        st.warning((git_fehler or '')+' Die Anwendung muss im geklonten Repository liegen.')
     if st.button('Export vorbereiten',key='git_prepare',disabled=not info or info['branch']!='main'):
         ss.pop('git_vorbereitung',None)
         try:
@@ -543,6 +607,15 @@ with veroeffentlichung:
                 ss.pop('git_vorbereitung',None)
                 st.rerun()
             except (RuntimeError, ValueError, OSError, sqlite3.Error) as e:st.error(str(e))
+        if st.button('Vorhandenen Datenbank-Commit erneut pushen',key='git_retry_'+v,disabled=not (ok and stand['standorte'] and info['branch']=='main')):
+            try:
+                with st.spinner('Vorhandenen Commit prüfen und erneut pushen …'):
+                    ergebnis=git.veroeffentlichen(stand,'Erneuter Push',vorr['info'],nur_push=True)
+                ss['git_ergebnis']=ergebnis
+                ss.pop('git_vorbereitung',None)
+                st.rerun()
+            except (RuntimeError, ValueError, OSError, sqlite3.Error) as e: st.error(str(e))
+        st.caption('Erneuter Push erstellt keinen neuen Commit. Nur ein einzelner passender, noch nicht übertragener Datenbank-Commit ist zulässig.')
     ergebnis=ss.get('git_ergebnis')
     if ergebnis and info and ergebnis['repository']==info['repository']:
         if ergebnis['kein_commit']:
@@ -556,7 +629,7 @@ with veroeffentlichung:
         besitzer,repo_name=info['repository'].split('/')
         st.link_button('Veröffentlichte GeoJSON-Datei öffnen',f'https://{besitzer}.github.io/{repo_name}/unternehmen.geojson')
         st.caption('Nach erfolgreichem Push den Workflow in GitHub Actions kontrollieren. Die Anzeige in uMap kann aufgrund einer Zwischenspeicherung verzögert sein.')
-    st.caption('GitHub Desktop bleibt nutzbar. Es werden nur die Datenbank und keine anderen Arbeitsdateien automatisch eingecheckt. Bei Anmeldeproblemen Git für Windows mit Git Credential Manager verwenden.')
+    st.caption('GitHub Desktop bleibt nutzbar. Es werden nur die Datenbank und keine anderen Arbeitsdateien automatisch eingecheckt. Bei Anmeldeproblemen unter Systemverwaltung → GitHub den Token oder die lokale Anmeldung konfigurieren und die Verbindung prüfen.')
 
 with datensicherung:
     st.subheader('Datensicherung')

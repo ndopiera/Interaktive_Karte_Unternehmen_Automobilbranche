@@ -22,6 +22,7 @@ BRANCH = 'main'
 sys.path.insert(0, str(ROOT / '03_Data_Export'))
 from export_geojson import export
 from database import backup_ordner
+from github_auth import TOKEN_CONFIG, TOKEN_ENV, pruefe_token, bereinige_fehler
 
 
 def pruefe_datenbank(pfad):
@@ -134,27 +135,53 @@ def git_vorschau(db=DB):
 
 
 class LokalesGit:
-    def __init__(self, root=ROOT, git=None):
+    def __init__(self, root=ROOT, git=None, token="", token_repository=""):
         self.root=Path(root).resolve()
         self.db=self.root/DB_PFAD
         self.git=git or finde_git()
+        self.token=pruefe_token(token) if token else ""
+        self.token_repository=token_repository.lower()
+
+    def _token_ziel(self):
+        # Die tatsächlichen, von Git aufgelösten URLs prüfen (inkl. insteadOf).
+        abruf=self.text('remote','get-url','--all','origin').splitlines()
+        push=self.text('remote','get-url','--push','--all','origin').splitlines()
+        if len(abruf)!=1 or len(push)!=1 or not self.token_repository:
+            raise GitFehler('Token-Anmeldung benötigt ein eindeutig erkanntes HTTPS-Repository.')
+        for url in abruf+push:
+            u=urlsplit(url)
+            if u.scheme!='https' or u.netloc.lower()!='github.com' or repository_name(url).lower()!=self.token_repository:
+                raise GitFehler('Token-Anmeldung benötigt HTTPS-origin ohne Zugangsdaten für das ausgewählte GitHub-Repository. SSH bleibt über lokale Git-Anmeldung möglich.')
 
     def _run(self,*args, timeout=30, check=True):
         env=os.environ.copy()
+        env.pop(TOKEN_ENV,None)
+        for k in list(env):
+            if k.startswith(('GIT_TRACE','GCM_TRACE')) or k in ('GIT_CURL_VERBOSE','GIT_SSL_NO_VERIFY'):
+                env.pop(k,None)
+        config=()
+        if self.token and args[0] in ('fetch','push','ls-remote'):
+            self._token_ziel()
+            config=TOKEN_CONFIG
+            env[TOKEN_ENV]=self.token
+            env.pop('GIT_ASKPASS',None)
+            env.pop('SSH_ASKPASS',None)
+
         env['GIT_TERMINAL_PROMPT']='0'
         env['GCM_INTERACTIVE']='Never'
         # Verhindert, dass eine fremde GIT_DIR/INDEX_FILE-Umgebung den Zielordner umleitet.
         for key in ('GIT_DIR','GIT_WORK_TREE','GIT_INDEX_FILE','GIT_COMMON_DIR','GIT_OBJECT_DIRECTORY','GIT_ALTERNATE_OBJECT_DIRECTORIES'):
             env.pop(key,None)
         try:
-            r=subprocess.run([self.git,'-C',str(self.root),*args],capture_output=True,encoding='utf-8',errors='replace',env=env,timeout=timeout)
+            r=subprocess.run([self.git,'-C',str(self.root),*config,*args],capture_output=True,encoding='utf-8',errors='replace',env=env,timeout=timeout)
         except subprocess.TimeoutExpired:
             raise GitFehler('Git-Zeitlimit erreicht. Vor einer Wiederholung den Stand in GitHub Desktop prüfen.') from None
         except OSError:
             raise GitFehler('Git konnte nicht gestartet werden.') from None
         if check and r.returncode:
-            if args[0] in ('fetch','push'):
-                raise GitFehler(f'Git {args[0]} fehlgeschlagen. Verbindung, Anmeldung und Berechtigungen in GitHub Desktop bzw. Git Credential Manager prüfen. Kein erzwungener Push.')
+            if args[0] in ('fetch','push','ls-remote'):
+                detail=bereinige_fehler(r.stderr or r.stdout,self.token)
+                raise GitFehler(f'Git {args[0]} fehlgeschlagen. Kein erzwungener Push. '+(detail or 'Verbindung, Anmeldung und Berechtigungen prüfen.'))
             raise GitFehler(f'Git-Befehl {args[0]} fehlgeschlagen. Repository, Git-Konfiguration und GitHub Desktop prüfen.')
         return r
 
@@ -170,6 +197,21 @@ class LokalesGit:
             raise GitFehler('Abruf- und Push-Ziel von origin stimmen nicht eindeutig überein.')
         branch=self.text('branch','--show-current')
         return {'repository':repo,'branch':branch,'head':self.text('rev-parse','HEAD')}
+
+    def ausstehende_commits(self):
+        """Nur lokal bekannter Stand, ohne Netzwerkzugriff."""
+        r=self._run('rev-list','--left-right','--count','refs/remotes/origin/main...HEAD',check=False)
+        if r.returncode: return None
+        hinter,voraus=map(int,r.stdout.split())
+        return {'voraus':voraus,'hinter':hinter}
+
+    def verbindung_pruefen(self):
+        """Trockenlauf prüft den Push-Weg ohne Änderung am Remote."""
+        info=self.info()
+        if info['branch']!=BRANCH:
+            raise GitFehler('Für die Push-Prüfung bitte auf main wechseln.')
+        self._run('push','--dry-run','--no-follow-tags','origin',info['head']+':refs/heads/main',timeout=90)
+        return info
 
     def _sicher(self):
         info=self.info()
@@ -188,7 +230,7 @@ class LokalesGit:
             raise GitFehler('Ungeloeste Git-Konflikte. Bitte zuerst in GitHub Desktop beheben.')
         return info
 
-    def veroeffentlichen(self, stand, nachricht, erwartet=None):
+    def veroeffentlichen(self, stand, nachricht, erwartet=None, nur_push=False):
         """Nur DB committen; keine anderen lokalen Änderungen oder fremden Commits pushen."""
         if not stand['standorte']:
             raise GitFehler('Keine kartierbaren freigegebenen Standorte. Keine Veröffentlichung. Eine bewusst leere Karte kann manuell unter Actions veröffentlicht werden.')
@@ -216,6 +258,8 @@ class LokalesGit:
                 wiederholung=True
             else:
                 raise GitFehler('Lokaler und gemeinsamer Branch unterscheiden sich. Bitte zuerst Fetch/Pull/Push in GitHub Desktop durchführen und SQLite-Konflikte manuell klären. Keine Daten überschrieben.')
+        if nur_push and not wiederholung:
+            raise GitFehler('Kein passender ausstehender Datenbank-Commit gefunden. Für neue Änderungen Export vorbereiten und Commit & Push wählen.')
         if not wiederholung and self.text('rev-parse',head+':'+DB_PFAD)==stand['datei_sha']:
             return {'commit':head,'repository':info['repository'],'kein_commit':True}
         sicherung=sichere_datenbank(self.db)
