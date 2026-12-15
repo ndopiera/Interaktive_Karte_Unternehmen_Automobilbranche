@@ -226,6 +226,7 @@ class Prototype(unittest.TestCase):
             c.execute('ALTER TABLE quellenverknuepfung DROP COLUMN datenfeld')
             old=[tuple(r) for r in c.execute('SELECT * FROM quellenverknuepfung ORDER BY verknuepfung_id')]
         backup=schema_erweitern(path);self.assertTrue(backup.is_file())
+        self.assertEqual(backup.parent,path.parent/'backups')
         self.assertIsNone(schema_erweitern(path))
         with connect(backup) as c:self.assertEqual([tuple(r) for r in c.execute('SELECT * FROM quellenverknuepfung ORDER BY verknuepfung_id')],old)
         with connect(path) as c:

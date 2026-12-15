@@ -1,6 +1,6 @@
 import os, sqlite3, time, json
 import streamlit as st
-from database import DB, connect, catalog, blank, sanitize_ai, save, load, set_status, quelle_bearbeiten, size_for, LOCATION_FIELDS, SOURCE_FIELDS, schema_erweitern, FELD_BEZEICHNUNGEN, ART_BEZEICHNUNGEN
+from database import DB, backup_ordner, connect, catalog, blank, sanitize_ai, save, load, set_status, quelle_bearbeiten, size_for, LOCATION_FIELDS, SOURCE_FIELDS, schema_erweitern, FELD_BEZEICHNUNGEN, ART_BEZEICHNUNGEN
 from klassifikationen import aktualisiere_klassifikationen
 from research import research_thki, thki_models, pruefe_verbindung, rechercheauftrag, lade_rechercheanweisung, speichere_rechercheanweisung, STANDARD_RECHERCHEANWEISUNG
 
@@ -24,8 +24,14 @@ labels={k:{r[idcol]:r['name'] for r in cat[k]} for k,idcol in [('rollen','rollen
 statuses={'ausstehend':'Überprüfung ausstehend','freigegeben':'Freigegeben','abgelehnt':'Abgelehnt','gesperrt':'Gesperrt'}
 name_by_id={x['unternehmen_id']:x['name'] for x in companies}
 counts={s:sum(x['freigabestatus']==s for x in companies) for s in statuses}
-register=st.tabs(['Dateneingabe','Datenfreigabe','Datenpflege','Quellenübersicht','Übersicht','KI','Veröffentlichung','Datensicherung'])
-with register[5]:
+verwaltung, veroeffentlichung, system = st.tabs(['Unternehmensverwaltung','Veröffentlichung','Systemverwaltung'])
+with verwaltung:
+    uebersicht, eingabe, freigabe, pflege, quellen = st.tabs(['Übersicht','Dateneingabe','Datenfreigabe','Datenpflege','Quellenübersicht'])
+with system:
+    ki, klassifikationen, datensicherung = st.tabs(['KI','Klassifikationen','Datensicherung'])
+# Alle Tab-Inhalte werden weiterhin pro Lauf erzeugt. Die KI-Einstellungen
+# müssen vor dem Eingabeformular gelesen werden, auch wenn der KI-Tab verborgen ist.
+with ki:
     st.subheader('KI-Einstellungen · THKI')
     api_key=st.text_input('THKI-API-Schlüssel',type='password',key='thki_key',help='Nur für diese Sitzung; nicht in Datenbank oder Repository gespeichert.')
     key=(api_key or os.getenv('THKI_API_KEY','')).strip()
@@ -298,7 +304,7 @@ def unternehmensformular(initial,prefix,cid=None,mode="manual",lesemodus=False,p
 
 # Die vollständige Dateneingabe liegt in einer Registerkarte; andere Register dienen der Verwaltung.
 if ss.get('flash'): st.success(ss.pop('flash'))
-with register[0]:
+with eingabe:
     st.subheader('KI-gestützte oder manuelle Dateneingabe')
     st.info('Nur Modellwissen: keine Websuche, keine automatisch verifizierten Quellen. Die KI kann veraltete oder falsche Angaben liefern.')
     # Zurücksetzen betrifft ausschließlich die Eingabemaske, niemals die Datenbank.
@@ -313,7 +319,7 @@ with register[0]:
         if y.button('Abbrechen'):
             ss['reset_requested']=False;st.rerun()
     search_name=st.text_input('Name des zu recherchierenden Unternehmens',placeholder='z. B. DEUTZ AG',key='research_name')
-    if not (key and model): st.caption('Bitte zuerst den API-Schlüssel und das Modell in der Registerkarte KI einrichten.')
+    if not (key and model): st.caption('Bitte zuerst den API-Schlüssel und das Modell unter Systemverwaltung → KI einrichten.')
     st.caption('Die KI-Befüllung ersetzt die aktuellen Formularangaben. Bitte vor einer neuen Abfrage benötigte Änderungen speichern.')
     if st.button('Mit KI ausfüllen',type='primary',disabled=not (search_name.strip() and key and model)):
         start=time.monotonic()
@@ -328,7 +334,7 @@ with register[0]:
 
     unternehmensformular(ss.draft,f'draft_{ss.version}_',mode=ss.mode)
 
-with register[1]:
+with freigabe:
     st.subheader('Datenfreigabe')
     st.caption('Nur nach tatsächlicher inhaltlicher Kontrolle. Statusänderungen gelten für das gesamte Unternehmen.')
     reset_ids=ss.pop('review_reset_ids',[])
@@ -386,7 +392,7 @@ with register[1]:
 
     else: st.info('Keine Unternehmen entsprechen den gewählten Filtern.')
 
-with register[2]:
+with pflege:
     st.subheader('Bestehende Unternehmen bearbeiten')
     st.caption('Die Bearbeitung erfolgt direkt hier. Ungespeicherte Eingaben in der Registerkarte Dateneingabe bleiben erhalten.')
     suchpflege=st.text_input('Unternehmen suchen',key='pflege_suche').strip().casefold()
@@ -417,7 +423,7 @@ with register[2]:
             unternehmensformular(ss.pflege_draft,f'pflege_{ss.pflege_version}_',cid=ss.pflege_id,mode='existing')
     else: st.info('Wähle ein Unternehmen aus, um alle Angaben zu bearbeiten.')
 
-with register[3]:
+with quellen:
     st.subheader('Quellenübersicht')
     st.caption('Zentraler Quellenbestand einschließlich aller Informationsnachweise.')
     query=st.text_input('Quellen suchen (Titel, URL, Autor oder Herausgeber)',key='quellensuche').strip().casefold()
@@ -462,7 +468,7 @@ with register[3]:
 
     else: st.info('Keine passenden Quellen vorhanden.')
 
-with register[4]:
+with uebersicht:
     st.subheader('Unternehmensbestand')
     cols=st.columns(5)
     cols[0].metric('Unternehmen',len(companies))
@@ -471,7 +477,8 @@ with register[4]:
     st.caption(f'Datenbank: {DB.name}')
     st.caption('Die Datenbank ist für das öffentliche Repository vorgesehen. Keine vertraulichen Angaben speichern.')
     st.dataframe([{'ID':x['unternehmen_id'],'Unternehmen':x['name'],'Freigabe':statuses[x['freigabestatus']]} for x in companies],hide_index=True,use_container_width=True)
-    st.divider()
+
+with klassifikationen:
     st.subheader('Klassifikationen und Definitionen')
     st.caption('Projektbezogene Arbeitsdefinitionen zur einheitlichen Zuordnung von Unternehmen. Die KI erhält diese Definitionen bei jeder Abfrage.')
     for k,titel,idcol in [('rollen','Lieferkettenrollen','rollen_id'),('hauptkategorien','Hauptkategorien','hauptkategorie_id'),('unterkategorien','Unterkategorien','unterkategorie_id'),('groessen','Unternehmensgrößen','groessen_id')]:
@@ -487,7 +494,7 @@ with register[4]:
 # Lokale Git-Veröffentlichung; Netzwerkzugriffe nur nach Knopfdruck.
 from veroeffentlichung import LokalesGit, GitFehler, sichere_datenbank, git_vorschau, ROOT
 
-with register[6]:
+with veroeffentlichung:
     st.subheader('Veröffentlichung der Unternehmenskarte')
     st.caption('Der Export enthält ausschließlich freigegebene Unternehmen mit gültigen Standortkoordinaten. Nicht gespeicherte Eingaben bleiben unberücksichtigt.')
     links, rechts = st.columns(2)
@@ -551,10 +558,11 @@ with register[6]:
         st.caption('Nach erfolgreichem Push den Workflow in GitHub Actions kontrollieren. Die Anzeige in uMap kann aufgrund einer Zwischenspeicherung verzögert sein.')
     st.caption('GitHub Desktop bleibt nutzbar. Es werden nur die Datenbank und keine anderen Arbeitsdateien automatisch eingecheckt. Bei Anmeldeproblemen Git für Windows mit Git Credential Manager verwenden.')
 
-with register[7]:
+with datensicherung:
     st.subheader('Datensicherung')
     st.write('Erstellt eine vollständige, konsistente SQLite-Sicherung einschließlich aller Unternehmen, Standorte, Klassifikationen, Quellen und Freigabestatus.')
-    st.caption('Sicherungen bleiben lokal im Ordner backups und werden nicht auf GitHub hochgeladen. Nicht gespeicherte Formulareingaben sind nicht Teil der Sicherung.')
+    st.caption('Neue Sicherungen bleiben lokal in 01_Database/backups/ und werden nicht auf GitHub hochgeladen. Nicht gespeicherte Formulareingaben sind nicht Teil der Sicherung.')
+    st.caption(f'Speicherort: {backup_ordner(DB)}')
     if st.button('Datenbank sichern',type='primary',key='backup_create'):
         try:
             with st.spinner('Datenbank sichern und Integrität prüfen …'):
@@ -563,10 +571,11 @@ with register[7]:
         except (OSError,ValueError,sqlite3.Error) as e: st.error(f'Sicherung fehlgeschlagen: {e}')
     st.divider()
     st.subheader('Vorhandene Sicherungen')
-    dateien=sorted((ROOT/'backups').glob('*.db'),key=lambda p:p.stat().st_mtime,reverse=True)
+    # Frühere Sicherungen bleiben am bisherigen Ort, werden aber weiterhin angezeigt.
+    dateien=sorted([p for ordner in (backup_ordner(DB),ROOT/'backups') for p in ordner.glob('*.db') if p.is_file()],key=lambda p:p.stat().st_mtime,reverse=True)
     if dateien:
-        st.dataframe([{'Datei':p.name,'Erstellt/geändert':time.strftime('%d.%m.%Y %H:%M:%S',time.localtime(p.stat().st_mtime)),'Größe (KiB)':round(p.stat().st_size/1024,1)} for p in dateien],hide_index=True,use_container_width=True)
-        gewaehlt=st.selectbox('Sicherung zum Herunterladen auswählen',dateien,format_func=lambda p:p.name,key='backup_select')
+        st.dataframe([{'Datei':p.name,'Ordner':str(p.parent.relative_to(ROOT)),'Erstellt/geändert':time.strftime('%d.%m.%Y %H:%M:%S',time.localtime(p.stat().st_mtime)),'Größe (KiB)':round(p.stat().st_size/1024,1)} for p in dateien],hide_index=True,use_container_width=True)
+        gewaehlt=st.selectbox('Sicherung zum Herunterladen auswählen',dateien,format_func=lambda p:str(p.relative_to(ROOT)),key='backup_select')
         try:
             st.download_button('Sicherung herunterladen',gewaehlt.read_bytes(),gewaehlt.name,'application/octet-stream',key='backup_download')
         except OSError as e: st.error(f'Sicherung nicht lesbar: {e}')

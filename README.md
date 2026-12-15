@@ -1,6 +1,6 @@
 # Unternehmenskarte Automobilbranche – Unternehmensverwaltung
 
-Lokal ausführbare Unternehmensverwaltung, Version 11. Die Datenbank, SQL-Dateien, Datenbankzugriffe, Ausgabedateien, Verwaltungsoberfläche und KI-Abfrage wurden aufeinander abgestimmt.
+Lokal ausführbare Unternehmensverwaltung, Version 12. Die Datenbank, SQL-Dateien, Datenbankzugriffe, Ausgabedateien, Verwaltungsoberfläche und KI-Abfrage wurden aufeinander abgestimmt.
 
 ## Start unter Windows
 
@@ -12,13 +12,22 @@ Lokal ausführbare Unternehmensverwaltung, Version 11. Die Datenbank, SQL-Dateie
 
 ## KI-Wissensabfrage über THKI
 
-- In der Registerkarte **KI** vorhandenen THKI-API-Schlüssel eintragen und die Modellliste abrufen. Das Modell aus der Liste auswählen. Nur bei aktivierter Option **Modellauswahl manuell überschreiben** erscheint ein zusätzliches Feld für die exakte Modell-ID. Ein leeres Feld verwendet weiterhin das ausgewählte Modell. Schlüssel nicht in GitHub speichern oder weitergeben. Alternativ lokal die Umgebungsvariable `THKI_API_KEY` setzen.
+- Unter **Systemverwaltung → KI** vorhandenen THKI-API-Schlüssel eintragen und die Modellliste abrufen. Das Modell aus der Liste auswählen. Nur bei aktivierter Option **Modellauswahl manuell überschreiben** erscheint ein zusätzliches Feld für die exakte Modell-ID. Ein leeres Feld verwendet weiterhin das ausgewählte Modell. Schlüssel nicht in GitHub speichern oder weitergeben. Alternativ lokal die Umgebungsvariable `THKI_API_KEY` setzen.
 - **Kurze KI-Testanfrage** prüft eine tatsächliche Modellantwort (nicht nur die Modellliste). Die gemessene Wartezeit wird angezeigt. Ein kleines Chatmodell ohne langes Schlussfolgern ausprobieren, sofern im Hochschulzugang verfügbar.
 - Unternehmensnamen eingeben und **Mit KI ausfüllen** anklicken. Der Vorschlag ersetzt den aktuellen Entwurf, aber keine gespeicherten Unternehmen. Es wird nur `/chat/completions` angesprochen; kein Suchwerkzeug, keine Websuche und keine Pflichtquellen. Die Anfrage enthält den Namen und einen kompakten Katalog gültiger Klassifikationen. Die KI gibt ein kurzes JSON-Objekt zurück. Keine direkte Datenbankschreiboperation.
 - Die Abfrage nutzt ausschließlich das Modellwissen. **Sie erfordert weiterhin eine Internetverbindung zur Hochschul-API.** Sie führt jedoch keine Internetrecherche durch. Ergebnisse sind möglicherweise unzutreffend, veraltet oder unvollständig. Die KI soll mögliche Quellen zu einzelnen Angaben vorschlagen. Diese sind ohne Websuche ungeprüft und können erfunden sein. Koordinaten werden nicht vorgeschlagen. Auch vorgeschlagene Webseiten, Adressen und Beschäftigtenzahlen sind ungeprüft.
 - Zeitlimit je Netzwerkoperation: 60 Sekunden voreingestellt (30/60/90/120 Sekunden wählbar). Keine automatischen Wiederholungen durch die Anwendung. Das ist kein garantiertes maximales Gesamtzeitlimit; Netz- und Serverlaufzeit können abweichen. Bei Fehler bleibt der bisherige Entwurf erhalten. Bei HTTP 403 Modellberechtigungen prüfen; bei 429 Kontingent prüfen. Modellliste allein beweist keine Berechtigung für eine Modellanfrage.
 
 ## Registerkarten
+
+Die Oberfläche ist zweistufig gegliedert:
+
+- **Unternehmensverwaltung:** Übersicht, Dateneingabe, Datenfreigabe, Datenpflege und Quellenübersicht.
+- **Veröffentlichung:** Exportvorschau, Git Commit & Push und Kartenaktualisierung.
+- **Systemverwaltung:** KI, Klassifikationen (Definitionen) und Datensicherung.
+
+Die Registerkarten behalten ihre bisherigen Funktionen und Entwürfe. Die Klassifikationsdefinitionen sind nun unter Systemverwaltung → Klassifikationen separat einsehbar.
+
 
 1. **Dateneingabe:** Manuelle Eingabe oder Mit KI ausfüllen, Unternehmensinformationen einschließlich Größe, Klassifikation, mehrere Standorte mit Kartenvorschau und gemeinsame Speicherung. Quellen sind freiwillig direkt an den jeweiligen Feldern und ausgewählten Klassifikationen hinterlegbar. **Alles löschen** verwirft nach Bestätigung ausschließlich den aktuellen Entwurf; gespeicherte Unternehmen bleiben unverändert. Speichern erfolgt erst nach Bestätigung; KI-gestützte neue Datensätze erhalten `ausstehend`; bei rein manueller Erfassung ist die direkte Freigabe mit Prüfbestätigung, Kürzel, mindestens einer Quellenverknüpfung und einem kartierbaren Standort möglich.
 2. **Datenfreigabe:** Nach Status und Unternehmensname filtern, Daten und Quellen prüfen, Die Daten erscheinen im selben Formular wie in der Dateneingabe, zunächst schreibgeschützt. Über **Bearbeitungsmodus aktivieren** können sie geändert werden. Am Ende stehen vier Statusknöpfe (Zur Prüfung, Freigeben, Ablehnen, Sperren). Änderungen und Statusentscheidung werden gemeinsam gespeichert; alternativ nur Änderungen mit unverändertem Status speichern. Standardmäßig werden ausstehende Unternehmen angezeigt; ohne Statusauswahl alle. Freigabe erfordert mindestens eine Quellenverknüpfung, mindestens einen kartierbaren Standort und die Bestätigung der menschlichen Prüfung.
@@ -38,7 +47,7 @@ Die bisherige Seitenleiste entfällt. Die KI-Anfrage wird nur durch einen ausdr�
 1. Beide Anwendungen sowie DB Browser schließen.
 2. Die eigene bisherige Datenbank `01_Database/unternehmen_automobilbranche.db` separat sichern.
 3. Die mitgelieferte Datenbank ebenfalls separat sichern und durch die eigene Datenbank ersetzen.
-4. Anwendung starten. Bei Version 05 bis 09 ist keine Datenbankmigration erforderlich. Bei Version 03/04 wird die zusätzliche optionale Spalte `datenfeld` der Tabelle `quellenverknuepfung` einmalig ergänzt. Vor der Änderung erzeugt die Anwendung eine Sicherung im Ordner `backups/`.
+4. Anwendung starten. Bei Version 05 bis 09 ist keine Datenbankmigration erforderlich. Bei Version 03/04 wird die zusätzliche optionale Spalte `datenfeld` der Tabelle `quellenverknuepfung` einmalig ergänzt. Vor der Änderung erzeugt die Anwendung eine Sicherung im Ordner `01_Database/backups/`.
 
 Alle bisherigen Tabellen, IDs, Quellen und Nachweise bleiben erhalten. Alte, allgemeine Nachweise haben `datenfeld = NULL` und werden weiterhin angezeigt. Die neue Datenbankstruktur ist nicht mit der älteren Verwaltungsoberfläche zum Bearbeiten feldbezogener Quellen geeignet. Alte Versionen nicht parallel zur Bearbeitung verwenden.
 
@@ -102,7 +111,7 @@ Offizielle Dokumentation: https://git-scm.com/docs/git-commit, https://git-scm.c
 
 ## Datensicherung und Wiederherstellung
 
-Im Tab **Datensicherung** auf **Datenbank sichern** klicken. Die SQLite-Backup-Funktion erstellt eine konsistente Einzeldatei unter `backups/` mit Datum, Uhrzeit und eindeutiger Kennung. Integrität und Fremdschlüssel werden geprüft. Die Sicherung enthält alle gespeicherten Daten einschließlich aller Freigabestatus, Standort- und Quellenverknüpfungen. Ungespeicherte Eingaben oder lokale KI-Einstellungen sind nicht Bestandteil der Datenbank. Die Sicherung kann im Tab heruntergeladen werden; `backups/` ist von Git ausgeschlossen. Vor der Veröffentlichung entsteht automatisch eine weitere Sicherung. Regelmäßig eine Kopie auf einem getrennten Datenträger ablegen.
+Unter **Systemverwaltung → Datensicherung** auf **Datenbank sichern** klicken. Die SQLite-Backup-Funktion erstellt eine konsistente Einzeldatei unter `01_Database/backups/` mit Datum, Uhrzeit und eindeutiger Kennung. Integrität und Fremdschlüssel werden geprüft. Die Sicherung enthält alle gespeicherten Daten einschließlich aller Freigabestatus, Standort- und Quellenverknüpfungen. Ungespeicherte Eingaben oder lokale KI-Einstellungen sind nicht Bestandteil der Datenbank. Die Sicherung kann im Tab heruntergeladen werden; `01_Database/backups/` und der alte Ordner `backups/` sind von Git ausgeschlossen. Vor der Veröffentlichung entsteht automatisch eine weitere Sicherung. Regelmäßig eine Kopie auf einem getrennten Datenträger ablegen.
 
 Zur Wiederherstellung Streamlit und DB Browser schließen, die aktuelle Datenbank separat sichern, die Sicherung nach `01_Database` kopieren und in `unternehmen_automobilbranche.db` umbenennen. Keine alte WAL-/SHM-Datei neben der wiederhergestellten Datenbank belassen. Die Anwendung überschreibt oder löscht niemals automatisch eine vorhandene Datenbank. Die Datenbankstruktur wurde in Version 10 nicht geändert.
 
@@ -123,7 +132,15 @@ Dokumentation:
 ## Version 11 – Klassifikationsdefinitionen und Recycling
 
 - Alle mitgelieferten Lieferkettenrollen (9), Hauptkategorien (10), Unterkategorien (17) und Größenklassen (4) besitzen eine deutsche Arbeitsdefinition. Die neue Hauptkategorie Recycling ist direkt auswählbar; bestehende IDs und Zuordnungen bleiben erhalten. Es wurden keine zusätzlichen Recycling-Unterkategorien angelegt.
-- Im Register Übersicht unter Klassifikationen und Definitionen sind die Stammdaten mit ihren Definitionen einsehbar. Die KI erhält diese Definitionen zusammen mit den verfügbaren IDs bei der nächsten Abfrage; dies kann die Eingabelänge der Anfrage erhöhen. Die definitorische Abgrenzung ist projektspezifisch und nicht als amtliche Klassifikation zu verstehen.
+- Unter Systemverwaltung → Klassifikationen sind die Stammdaten mit ihren Definitionen einsehbar. Die KI erhält diese Definitionen zusammen mit den verfügbaren IDs bei der nächsten Abfrage; dies kann die Eingabelänge der Anfrage erhöhen. Die definitorische Abgrenzung ist projektspezifisch und nicht als amtliche Klassifikation zu verstehen.
 - Eigene Datenbank vor dem Kopieren der Programmdateien sichern und beibehalten. Beim Start wird die vorhandene deutsche Datenbank automatisch und wiederholbar aktualisiert. Nur fehlende Definitionen der bekannten Stammdaten werden ergänzt; eigene bereits ausgefüllte Definitionen werden nicht überschrieben. Recycling erhält die nächste freie ID, falls die Kategorie noch nicht vorhanden ist (im Lieferzustand ID 10). Selbst angelegte zusätzliche Klassifikationswerte werden nicht verändert.
 - Alternativ kann `01_Database/klassifikationen_aktualisieren.sql` nach einer Sicherung im DB Browser für SQLite ausgeführt werden. Danach Änderungen schreiben und die Anwendung neu starten. Die Spalten und Tabellen wurden nicht geändert. Die vollständige SQL-Sicherung enthält den aktualisierten Lieferzustand.
 - Die Definitionen sind in `01_Database/Datenbankstruktur.md` dokumentiert. Bestehende Unternehmen werden nicht automatisch neu klassifiziert, auch der Freigabestatus bleibt unverändert. Veröffentlichung und Git-Integration bleiben wie in Version 10.
+
+
+## Version 12 – Navigation und Datensicherung
+
+- Drei Hauptregisterkarten mit den oben beschriebenen Unterregistern. Die Veröffentlichung benötigt keine weitere Unterregisterkarte. KI-Einstellungen werden weiterhin vor dem Eingabeformular ausgewertet, damit die Abfragen auch bei verborgenem KI-Tab funktionieren.
+- Neue manuelle Sicherungen und automatische Sicherungen vor Veröffentlichungen, Schema- und Klassifikationsupdates liegen unter `01_Database/backups/`. Der Ordner wird bei Bedarf automatisch erstellt. Alte Sicherungen im bisherigen `backups/`-Ordner werden nicht verschoben oder gelöscht. Die Datensicherungsübersicht zeigt beide Speicherorte und erlaubt den Download aus beiden Ordnern. Alte Sicherungen können bei geschlossener Anwendung manuell verschoben werden, sofern keine gleichnamige Datei überschrieben wird.
+- Beide Sicherungsordner sind von Git ausgeschlossen. Bereits in Git eingecheckte Dateien werden durch `.gitignore` nicht nachträglich entfernt. Keine Backups absichtlich committen.
+- Die mitgelieferte Datenbank und das Schema sind gegenüber Version 11 unverändert. Beim Update die eigene Datenbank, lokale KI-Anweisungen, vorhandene Backups und den `.git`-Ordner erhalten.

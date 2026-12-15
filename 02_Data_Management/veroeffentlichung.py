@@ -21,6 +21,7 @@ EXPORT = '03_Data_Export/export_geojson.py'
 BRANCH = 'main'
 sys.path.insert(0, str(ROOT / '03_Data_Export'))
 from export_geojson import export
+from database import backup_ordner
 
 
 def pruefe_datenbank(pfad):
@@ -35,7 +36,7 @@ def pruefe_datenbank(pfad):
 def sichere_datenbank(db=DB, ordner=None):
     """Konsistente Kopie auch bei WAL; nie die Originaldatenbank überschreiben."""
     db = Path(db).resolve()
-    ordner = Path(ordner or ROOT/'backups').resolve()
+    ordner = Path(ordner if ordner is not None else backup_ordner(db)).resolve()
     ordner.mkdir(parents=True, exist_ok=True)
     name = f'unternehmen_{datetime.now():%Y-%m-%d_%H-%M-%S}_{uuid.uuid4().hex[:6]}.db'
     ziel = ordner/name
@@ -217,7 +218,7 @@ class LokalesGit:
                 raise GitFehler('Lokaler und gemeinsamer Branch unterscheiden sich. Bitte zuerst Fetch/Pull/Push in GitHub Desktop durchführen und SQLite-Konflikte manuell klären. Keine Daten überschrieben.')
         if not wiederholung and self.text('rev-parse',head+':'+DB_PFAD)==stand['datei_sha']:
             return {'commit':head,'repository':info['repository'],'kein_commit':True}
-        sicherung=sichere_datenbank(self.db,self.root/'backups')
+        sicherung=sichere_datenbank(self.db)
         # Kurze Schreibsperre: während des Commits keine Änderung durch eine andere SQLite-Verbindung.
         with closing(sqlite3.connect(self.db,timeout=5)) as c:
             c.execute('BEGIN IMMEDIATE')

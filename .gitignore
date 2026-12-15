@@ -6,6 +6,9 @@ __pycache__/
 *.db-wal
 *.db-shm
 *.db-journal
+# Lokale Datenbanksicherungen (neuer und bisheriger Speicherort)
+/01_Database/backups/
+/backups/
 backups/
 local_preview/
 

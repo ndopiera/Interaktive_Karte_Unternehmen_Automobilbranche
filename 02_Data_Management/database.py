@@ -22,13 +22,18 @@ ART_BEZEICHNUNGEN={'unternehmen':'Unternehmen','standort':'Standort','groesse':'
 FELD_BEDINGUNG='datenfeld IS NULL OR ('+' OR '.join("(informationsart='"+art+"' AND datenfeld IN ("+','.join("'"+f+"'" for f in felder)+"))" for art,felder in DATENFELDER.items())+')'
 
 
+def backup_ordner(path=DB):
+    """Lokale Sicherungen direkt neben der jeweiligen Datenbank ablegen."""
+    return Path(path).resolve().parent/'backups'
+
+
 def schema_erweitern(path=DB):
     """Einmalige, additive Migration mit SQLite-Sicherung vor der Änderung."""
     with connect(path) as c:
         cols={r[1] for r in c.execute('PRAGMA table_info(quellenverknuepfung)')}
         if 'datenfeld' in cols: return None
         if not cols: raise ValueError('Tabelle quellenverknuepfung fehlt.')
-        backup_dir=Path(path).resolve().parent.parent/'backups'
+        backup_dir=backup_ordner(path)
         backup_dir.mkdir(parents=True,exist_ok=True)
         backup=backup_dir/f'vor_quellenumstellung_{datetime.now().strftime("%Y%m%d_%H%M%S_%f")}.db'
         with closing(sqlite3.connect(backup)) as b: c.backup(b)

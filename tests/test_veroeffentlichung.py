@@ -27,6 +27,23 @@ class Veroeffentlichung(unittest.TestCase):
         with closing(sqlite3.connect(p)) as a,closing(sqlite3.connect(self.db)) as b:
             tabellen=[x[0] for x in b.execute("SELECT name FROM sqlite_master WHERE type='table'")]
             for t in tabellen:self.assertEqual(a.execute(f'SELECT * FROM {t}').fetchall(),b.execute(f'SELECT * FROM {t}').fetchall())
+    def test_standard_sicherung_neben_datenbank(self):
+        neuer_ordner=self.ordner/'01_Database';neuer_ordner.mkdir()
+        db=neuer_ordner/'test.db';shutil.copyfile(self.db,db)
+        p=sichere_datenbank(db)
+        self.assertEqual(p.parent,neuer_ordner/'backups')
+        self.assertEqual(pruefe_datenbank(p),{'ausstehend':36})
+        self.assertFalse((self.ordner/'backups').exists())
+
+    def test_gitignoriert_neue_und_alte_sicherungen(self):
+        repo=self.ordner/'repo';repo.mkdir()
+        self.git_lokal(repo,'init')
+        shutil.copyfile(ROOT/'.gitignore',repo/'.gitignore')
+        for pfad in ('01_Database/backups/test.db','backups/test.db'):
+            self.assertEqual(self.git_lokal(repo,'check-ignore',pfad),pfad)
+        r=subprocess.run(['git','-C',str(repo),'check-ignore',DB_PFAD],capture_output=True)
+        self.assertEqual(r.returncode,1)
+
     def test_sicherung_wal(self):
         with closing(sqlite3.connect(self.db)) as c:
             c.execute('PRAGMA journal_mode=WAL');c.execute("UPDATE unternehmen SET beschreibung='Test WAL' WHERE unternehmen_id=1");c.commit()
@@ -80,7 +97,7 @@ class Veroeffentlichung(unittest.TestCase):
         self.assertEqual(self.git_lokal(self.remote_dir,'rev-parse','main'),r['commit'])
         self.assertEqual(self.git_lokal(self.repo_dir,'diff-tree','--no-commit-id','--name-only','-r','HEAD'),DB_PFAD)
         self.assertEqual(self.git_lokal(self.repo_dir,'diff','--cached','--name-only'),'README.md')
-        self.assertTrue((self.repo_dir/'backups'/r['sicherung']).is_file())
+        self.assertTrue((self.repo_dir/'01_Database'/'backups'/r['sicherung']).is_file())
         self.assertTrue(git.veroeffentlichen(git_vorschau(self.db),'Noch einmal')['kein_commit'])
 
     def test_leerer_export_gesperrt(self):

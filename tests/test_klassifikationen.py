@@ -30,6 +30,7 @@ class Klassifikationen(unittest.TestCase):
             tables=['unternehmen','standort','quelle','quellenverknuepfung','unternehmen_lieferkettenrolle','unternehmen_hauptkategorie','unternehmen_unterkategorie']
             vorher={t:[tuple(r) for r in c.execute('SELECT * FROM '+t)] for t in tables}
         backup=aktualisiere_klassifikationen(self.path); self.assertTrue(backup.is_file())
+        self.assertEqual(backup.parent,self.path.parent/'backups')
         with connect(backup) as c:
             self.assertIsNone(c.execute('SELECT definition FROM lieferkettenrolle WHERE rollen_id=1').fetchone()[0])
         with connect(self.path) as c:

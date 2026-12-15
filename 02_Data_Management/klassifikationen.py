@@ -5,7 +5,7 @@ from pathlib import Path
 from datetime import datetime
 from contextlib import closing
 import sqlite3
-from database import DB, connect
+from database import DB, connect, backup_ordner
 
 DEFINITIONEN = {
     'lieferkettenrolle': {
@@ -72,7 +72,7 @@ def aktualisiere_klassifikationen(path=DB):
     with connect(path) as c:
         if not aktualisierung_noetig(c):
             return None
-        backup_dir=path.parent.parent/'backups'
+        backup_dir=backup_ordner(path)
         backup_dir.mkdir(parents=True, exist_ok=True)
         backup=backup_dir/f'vor_klassifikationsupdate_{datetime.now():%Y%m%d_%H%M%S_%f}.db'
         with closing(sqlite3.connect(backup)) as b:
