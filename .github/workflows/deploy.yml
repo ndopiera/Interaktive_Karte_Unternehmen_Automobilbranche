@@ -1,0 +1,80 @@
+name: Unternehmenskarte exportieren
+on:
+  push:
+    branches: [main]
+    paths:
+      - '01_Database/unternehmen_automobilbranche.db'
+  workflow_dispatch:
+    inputs:
+      datenbank_sha:
+        description: Erwartete Git-Dateiprüfsumme der Datenbank (optional bei manuellem Start)
+        required: false
+        type: string
+        default: ''
+      leere_karte:
+        description: Leere Karte ausdrücklich veröffentlichen (entfernt alle Marker)
+        required: false
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Datenbankstand prüfen
+        env:
+          ERWARTET: ${{ inputs.datenbank_sha }}
+        run: |
+          test -f 01_Database/unternehmen_automobilbranche.db
+          IST=$(git hash-object 01_Database/unternehmen_automobilbranche.db)
+          if [ -n "$ERWARTET" ] && [ "$IST" != "$ERWARTET" ]; then
+            echo 'Datenbankstand hat sich geändert; keine Veröffentlichung.' >&2
+            exit 1
+          fi
+      - name: Ausschließlich freigegebene Standorte exportieren
+        env:
+          LEERE_KARTE: ${{ inputs.leere_karte }}
+        run: |
+          python 03_Data_Export/export_geojson.py
+          python - <<'PY'
+          import os, json, sqlite3, shutil
+          from pathlib import Path
+          quelle=Path('public/unternehmen.geojson')
+          daten=json.loads(quelle.read_text(encoding='utf-8'))
+          assert daten['type']=='FeatureCollection'
+          with sqlite3.connect('file:01_Database/unternehmen_automobilbranche.db?mode=ro',uri=True) as db:
+              assert db.execute('PRAGMA integrity_check').fetchall()==[('ok',)]
+              assert not db.execute('PRAGMA foreign_key_check').fetchall()
+              erlaubt={r[0] for r in db.execute("SELECT l.standort_id FROM standort l JOIN unternehmen u ON u.unternehmen_id=l.unternehmen_id WHERE u.freigabestatus='freigegeben'")}
+          assert all(f['id'] in erlaubt for f in daten['features']), 'Nicht freigegebener Standort im Export'
+          if not daten['features'] and os.environ.get('LEERE_KARTE')!='true':
+              raise SystemExit('Keine freigegebenen kartierbaren Standorte; bestehende Karte bleibt erhalten.')
+          ziel=Path('kartenartefakt')
+          if ziel.exists(): shutil.rmtree(ziel)
+          ziel.mkdir()
+          shutil.copyfile(quelle,ziel/'unternehmen.geojson')
+          PY
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          name: github-pages
+          path: kartenartefakt
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment
