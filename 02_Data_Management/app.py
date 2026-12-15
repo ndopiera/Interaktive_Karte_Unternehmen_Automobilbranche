@@ -1,36 +1,99 @@
-import os, sqlite3
+import os, sqlite3, time, json
 import streamlit as st
-from database import DB, connect, catalog, blank, sanitize_ai, save, load, set_status, size_for, LOCATION_FIELDS
-from research import research
+from database import DB, connect, catalog, blank, sanitize_ai, save, load, set_status, quelle_bearbeiten, size_for, LOCATION_FIELDS, SOURCE_FIELDS, schema_erweitern, FELD_BEZEICHNUNGEN, ART_BEZEICHNUNGEN
+from research import research_thki, thki_models, pruefe_verbindung, rechercheauftrag, lade_rechercheanweisung, speichere_rechercheanweisung, STANDARD_RECHERCHEANWEISUNG
 
-st.set_page_config(page_title='Automotive | Prototyp 01',page_icon='🚗',layout='wide')
-st.title('Automotive · Unternehmensverwaltung')
-st.caption('Prototyp 01 | KI-gestützte Datenerfassung und menschliche Freigabe')
+st.set_page_config(page_title='Unternehmensverwaltung',page_icon='🚗',layout='wide')
+st.title('Unternehmenskarte · Unternehmensverwaltung')
+st.caption('KI-gestützte Datenerfassung und menschliche Freigabe')
 try:
+    sicherung=schema_erweitern()
+    if sicherung: st.success(f'Datenbank aktualisiert. Sicherung: {sicherung.name}')
     with connect() as c:
         cat=catalog(c)
-        companies=[dict(r) for r in c.execute('SELECT company_id,name,review_status FROM company ORDER BY name')]
-except (sqlite3.Error,OSError):
-    st.error(f'Datenbank nicht lesbar: {DB}. Bitte die vollständige ZIP entpacken. Keine neue leere Datenbank anlegen.')
+        companies=[dict(r) for r in c.execute('SELECT unternehmen_id,name,freigabestatus FROM unternehmen ORDER BY name')]
+        source_rows=[dict(r) for r in c.execute('SELECT q.*, (SELECT count(*) FROM quellenverknuepfung v WHERE v.quellen_id=q.quellen_id) AS verwendungen FROM quelle q ORDER BY coalesce(q.titel,q.url),q.quellen_id')]
+        source_by_id={r['quellen_id']:r for r in source_rows}
+except (sqlite3.Error,OSError,ValueError) as e:
+    st.error(f'Datenbank nicht lesbar: {DB}. Bitte die vollständige ZIP entpacken. Keine neue leere Datenbank anlegen. {e}')
     st.stop()
-labels={k:{r[idcol]:r['name'] for r in cat[k]} for k,idcol in [('roles','role_id'),('categories','maincategory_id'),('subcategories','subcategory_id'),('sizes','size_id')]}
-statuses={'pending':'Überprüfung ausstehend','approved':'Freigegeben','rejected':'Abgelehnt','blocked':'Gesperrt'}
-name_by_id={x['company_id']:x['name'] for x in companies}
-counts={s:sum(x['review_status']==s for x in companies) for s in statuses}
-with st.sidebar:
-    st.header('Datenbestand')
-    st.metric('Unternehmen',len(companies))
-    st.metric('Zur Prüfung',counts['pending'])
-    st.metric('Freigegeben',counts['approved'])
-    st.caption('Die Datenbank ist für das öffentliche Repository vorgesehen. Keine vertraulichen Angaben speichern.')
+labels={k:{r[idcol]:r['name'] for r in cat[k]} for k,idcol in [('rollen','rollen_id'),('hauptkategorien','hauptkategorie_id'),('unterkategorien','unterkategorie_id'),('groessen','groessen_id')]}
+statuses={'ausstehend':'Überprüfung ausstehend','freigegeben':'Freigegeben','abgelehnt':'Abgelehnt','gesperrt':'Gesperrt'}
+name_by_id={x['unternehmen_id']:x['name'] for x in companies}
+counts={s:sum(x['freigabestatus']==s for x in companies) for s in statuses}
+register=st.tabs(['Dateneingabe','Datenfreigabe','Datenpflege','Quellenübersicht','Übersicht','KI'])
+with register[5]:
+    st.subheader('KI-Einstellungen · THKI')
+    api_key=st.text_input('THKI-API-Schlüssel',type='password',key='thki_key',help='Nur für diese Sitzung; nicht in Datenbank oder Repository gespeichert.')
+    key=(api_key or os.getenv('THKI_API_KEY','')).strip()
+    st.caption('Hochschulzugang: ki.th-koeln.de. API-Berechtigung und Nutzungsgrenzen beachten.')
+    if st.button('THKI-Verbindung testen / Modelle abrufen'):
+        try:
+            with st.spinner('Modellliste abrufen …'):
+                st.session_state.thki_model_list=thki_models(key)
+            st.success('API erreichbar. Modellliste abgerufen.')
+        except (RuntimeError,ValueError) as e:
+            st.session_state.pop('thki_model_list',None);st.error(str(e))
+    models=st.session_state.get('thki_model_list',[])
+    if models:
+        chosen=st.selectbox('Verfügbares Modell',models,key='thki_selection')
+    else: chosen=''
+    modell_ueberschreiben=st.checkbox('Modellauswahl manuell überschreiben',key='thki_model_override',value=False)
+    model=chosen
+    if modell_ueberschreiben:
+        model=st.text_input('Modell-Anzeigename',value='',key='thki_model',help='Exakte Modell-ID der THKI API. Solange das Feld leer ist, wird das ausgewählte Modell verwendet.').strip() or chosen
+    st.caption('KI-Wissensabfrage ohne Websuche; freiwillige ungeprüfte Quellenvorschläge. Für kürzere Antwortzeiten ein kleines, nicht auf langes Schlussfolgern ausgelegtes Chatmodell wählen.')
+    wartezeit=st.selectbox('Zeitlimit je Netzwerkoperation (Sekunden)',[30,60,90,120],index=1,help='Keine automatischen Wiederholungen. Bei langsamen Modellen kann ein längeres Zeitlimit erforderlich sein.')
+    if st.button('Kurze KI-Testanfrage',disabled=not (key and model)):
+        start=time.monotonic()
+        try:
+            with st.spinner('KI-Testanfrage läuft …'):
+                antwort=pruefe_verbindung(key,model,wartezeit)
+            st.success(f'KI-Antwort erhalten nach {time.monotonic()-start:.1f} s.')
+            st.text(antwort[:300])
+        except (RuntimeError,ValueError) as e: st.error(f'{e} ({time.monotonic()-start:.1f} s)')
     st.divider()
-    st.header('OpenAI API')
-    api_key=st.text_input('API-Schlüssel',type='password',placeholder='sk-…',help='Nur für diese Browsersitzung. Nicht in der Datenbank oder im Repository gespeichert.')
-    model=st.text_input('API-Modell',value='gpt-5-mini',help='Ein verfügbares Modell wählen, das Websuche und Structured Outputs unterstützt.')
-    st.caption('Alternativ OPENAI_API_KEY als lokale Umgebungsvariable setzen. API-Aufrufe sind kostenpflichtig.')
-    st.caption('Schlüssel: platform.openai.com/api-keys')
-    st.divider()
-    st.code(str(DB),language=None)
+    st.subheader('Rechercheanweisungen')
+    st.caption('Passe den Rechercheauftrag an und speichere ihn dauerhaft lokal. Das technische JSON-Ausgabeformat und die dynamischen Klassifikationen bleiben fest vorgegeben. Keine Zugangsdaten in den Auftrag schreiben.')
+    try:
+        aktive_anweisung=lade_rechercheanweisung()
+    except OSError as e:
+        st.error(f'Rechercheanweisung nicht lesbar: {e}'); aktive_anweisung=STANDARD_RECHERCHEANWEISUNG
+    with st.form('rechercheanweisung_form'):
+        bearbeiteter_text=st.text_area('Rechercheauftrag (bearbeitbar)',value=aktive_anweisung,height=300,max_chars=20000,key='rechercheanweisung_text')
+        if st.form_submit_button('Rechercheauftrag speichern',type='primary'):
+            try:
+                aktive_anweisung=speichere_rechercheanweisung(bearbeiteter_text)
+                st.success('Rechercheauftrag gespeichert. Er wird ab der nächsten KI-Abfrage verwendet.')
+            except (OSError,ValueError) as e: st.error(str(e))
+    if st.button('Standardanweisung wiederherstellen',key='prompt_reset'):
+        st.session_state.prompt_reset_angefragt=True
+    if st.session_state.get('prompt_reset_angefragt'):
+        st.warning('Gespeicherten Rechercheauftrag durch die Standardanweisung ersetzen?')
+        def prompt_zuruecksetzen():
+            try:
+                speichere_rechercheanweisung(STANDARD_RECHERCHEANWEISUNG)
+                st.session_state['rechercheanweisung_text']=STANDARD_RECHERCHEANWEISUNG
+                st.session_state['prompt_reset_angefragt']=False
+                st.session_state['prompt_meldung']='Standardanweisung wiederhergestellt.'
+            except (OSError,ValueError) as e: st.session_state['prompt_fehler']=str(e)
+        pa,pb=st.columns(2)
+        pa.button('Ja, Standard wiederherstellen',on_click=prompt_zuruecksetzen,key='prompt_reset_ja')
+        if pb.button('Abbrechen',key='prompt_reset_nein'):
+            st.session_state['prompt_reset_angefragt']=False;st.rerun()
+    if st.session_state.get('prompt_meldung'): st.success(st.session_state.pop('prompt_meldung'))
+    if st.session_state.get('prompt_fehler'): st.error(st.session_state.pop('prompt_fehler'))
+    vorschau=rechercheauftrag(st.session_state.get('research_name','') or '[Unternehmensname]',cat,model,aktive_anweisung)
+    with st.expander('Vollständige aktive Systemanweisung'):
+        st.code(vorschau['messages'][0]['content'],language=None,wrap_lines=True)
+    with st.expander('Unternehmensname und übermittelte Klassifikationen'):
+        st.json(json.loads(vorschau['messages'][1]['content']),expanded=False)
+    if st.session_state.get('letzter_rechercheauftrag'):
+        with st.expander('Zuletzt gesendeter Rechercheauftrag (auch bei einem Fehler)'):
+            st.json(st.session_state['letzter_rechercheauftrag'],expanded=False)
+            st.download_button('Rechercheauftrag herunterladen (JSON)',json.dumps(st.session_state['letzter_rechercheauftrag'],ensure_ascii=False,indent=2),'rechercheauftrag.json','application/json')
+    else:st.caption('In dieser Sitzung wurde noch keine Unternehmensabfrage gesendet.')
+
 
 ss=st.session_state
 if 'draft' not in ss:
@@ -40,160 +103,368 @@ def replace_draft(d,cid=None,urls=None,mode='manual'):
     ss.draft=d;ss.edit_id=cid;ss.version+=1;ss.research_urls=urls or [];ss.mode=mode
     st.rerun()
 
-# All edit widgets are below these buttons. Versioned keys ensure replacement on rerun.
-with st.container(border=True):
-    st.subheader('1 · Unternehmen auswählen oder recherchieren')
-    search_name=st.text_input('Name des zu recherchierenden Unternehmens',placeholder='z. B. DEUTZ AG',key='research_name')
-    overwrite=st.checkbox('Aktuellen Entwurf durch Recherche / Demo / neuen Entwurf ersetzen',value=False,key='allow_replace')
-    a,b,d=st.columns(3)
-    if a.button('KI-Recherche starten',type='primary',disabled=not (search_name.strip() and overwrite),use_container_width=True):
-        key=(api_key or os.getenv('OPENAI_API_KEY','')).strip()
-        if not key: st.error('Bitte zuerst einen OpenAI API-Schlüssel in der Seitenleiste eingeben.')
-        else:
+def unternehmensformular(initial,prefix,cid=None,mode="manual",lesemodus=False,pruefmodus=False):
+    if mode=='ai': st.info('KI-Vorschläge ohne Webrecherche wurden übernommen. Bitte alle Angaben prüfen. Quellenvorschläge findest du direkt an den jeweiligen Feldern; übernimm sie nur nach Prüfung.')
+    if cid is not None and not pruefmodus: st.info(f'Bearbeitung der Unternehmens-ID {cid}. Der bisherige Freigabestatus bleibt erhalten.')
+    if initial.get('recherchehinweis'): st.warning(initial['recherchehinweis'])
+
+    def txt(label,key,value=None,area=False,**kw):
+        f=st.text_area if area else st.text_input
+        return f(label,value='' if value is None else str(value),key=prefix+key,disabled=lesemodus,**kw)
+
+    def select(label,key,options,value=None,formatter=str):
+        return st.selectbox(label,options,index=options.index(value) if value in options else 0,format_func=formatter,key=prefix+key,disabled=lesemodus)
+
+    quellen=[]
+    zugeordnete_alt=set()
+
+    def quellenauswahl(art,feld=None,standort=None,klassifikation=None,titel=None):
+        # Jede Belegstelle hat einen stabilen, eindeutigen Schlüssel. Alte allgemeine Belege
+        # bleiben als solche erhalten; sie werden nicht willkürlich einzelnen Feldern zugeordnet.
+        alt=[]
+        for i,q in enumerate(initial['quellen']):
+            if ((art=='standort' and feld is None and standort is not None and q.get('standortnummer')==standort and q.get('informationsart') in ('standort','beschaeftigte')) or (q.get('informationsart'),q.get('datenfeld'),q.get('standortnummer'),q.get('klassifikation_id'))==(art,feld,standort,klassifikation)):
+                alt.append(q);zugeordnete_alt.add(i)
+        k=f'beleg_{art}_{feld}_{standort}_{klassifikation}_'
+        label=titel or FELD_BEZEICHNUNGEN.get(feld,ART_BEZEICHNUNGEN[art])
+        vorschlaege=[q for q in initial.get('quellenvorschlaege',[]) if (q.get('informationsart'),q.get('datenfeld'),q.get('standortnummer'),q.get('klassifikation_id'))==(art,feld,standort,klassifikation)]
+        anzahl=ss.get(prefix+k+'anzahl',len(alt))
+        zusatz=f' · {len(vorschlaege)} KI-Vorschlag/Vorschläge' if vorschlaege else ''
+        with st.popover(f'Quellen: {label} ({anzahl}){zusatz}',use_container_width=True):
+            for i,q in enumerate(vorschlaege):
+                pk=k+'ki_'+str(i)+'_'
+                st.warning('KI-Quellenvorschlag – nicht im Internet überprüft.')
+                url=txt('Vorgeschlagene URL (bei Bedarf korrigieren)',pk+'url',q.get('url'))
+                titel_ki=txt('Vorgeschlagener Titel',pk+'titel',q.get('titel'))
+                if st.checkbox('Quelle aufgerufen, Beleg überprüft und übernehmen',key=prefix+pk+'geprueft'):
+                    quellen.append(dict(url=url,titel=titel_ki,informationsart=art,datenfeld=feld,standortnummer=standort,klassifikation_id=klassifikation,belegnotiz='KI-Quellenvorschlag; vom Anwender als geprüft übernommen.'))
+                st.divider()
+            st.caption('Freiwilliger Nachweis. Vorhandene Quelle wiederverwenden oder eine neue erfassen.')
+            n=st.number_input('Anzahl Quellen',min_value=0,max_value=max(50,len(alt)),value=len(alt),step=1,key=prefix+k+'anzahl',disabled=lesemodus)
+            for i in range(n):
+                old=alt[i] if i<len(alt) else {}; sk=k+str(i)+'_'
+                st.markdown(f'**Quelle {i+1}**')
+                if art=='standort' and old.get('datenfeld'):
+                    st.caption('Bisheriger Feldbezug: '+FELD_BEZEICHNUNGEN.get(old['datenfeld'],old['datenfeld']))
+                opts=[None]+list(source_by_id)
+                sid=select('Quelle auswählen',sk+'id',opts,old.get('quellen_id'),lambda x:'Neue Quelle eingeben' if x is None else f'{source_by_id[x]["titel"] or source_by_id[x]["url"]} · Nr. {x}')
+                if sid is not None:
+                    r={f:source_by_id[sid][f] for f in SOURCE_FIELDS};r['quellen_id']=sid
+                    st.caption(r['url'])
+                    if lesemodus: st.markdown(f"[Quelle öffnen](<{r['url']}>)")
+                    if lesemodus:
+                        st.caption(' · '.join(str(r[f]) for f in ('autor','herausgeber','veroeffentlicht_am') if r.get(f)))
+                else:
+                    r={f:txt(l,sk+f,old.get(f)) for f,l in [('url','Quellen-URL *'),('titel','Titel'),('autor','Autor'),('herausgeber','Herausgeber'),('veroeffentlicht_am','Veröffentlichungsdatum')]}
+                r.update(informationsart=old.get('informationsart',art),datenfeld=old.get('datenfeld',feld),standortnummer=standort,klassifikation_id=klassifikation,belegnotiz=txt('Beleg / Anmerkung',sk+'notiz',old.get('belegnotiz'),area=True,height=75))
+                quellen.append(r)
+
+    st.divider()
+    st.subheader('Unternehmensinformationen')
+    col1,col2=st.columns(2)
+    with col1:
+        name=txt('Unternehmensname *','name',initial.get('name'))
+        quellenauswahl('unternehmen','name')
+    with col2:
+        webseite=txt('Internetseite','webseite',initial.get('webseite'))
+        quellenauswahl('unternehmen','webseite')
+    beschreibung=txt('Beschreibung','beschreibung',initial.get('beschreibung'),area=True,height=100)
+    quellenauswahl('unternehmen','beschreibung')
+    quellenauswahl('unternehmen',titel='Allgemeine Unternehmensangaben')
+    col1,col2=st.columns(2)
+    with col1:
+        beschaeftigte=txt('Beschäftigte (Gesamtunternehmen)','beschaeftigtenzahl',initial.get('beschaeftigtenzahl'))
+        quellenauswahl('beschaeftigte','beschaeftigtenzahl')
+        if any(q.get('informationsart')=='beschaeftigte' and q.get('datenfeld') is None and q.get('standortnummer') is None for q in initial['quellen']): quellenauswahl('beschaeftigte',titel='Bisherige Nachweise zur Beschäftigtenzahl')
+    with col2:
+        groesse=select('Unternehmensgröße','groesse',[None]+list(labels['groessen']),initial.get('groessen_id'),lambda i:'Unbekannt / automatisch aus Beschäftigtenzahl' if i is None else labels['groessen'][i])
+        quellenauswahl('groesse','groessen_id',klassifikation=groesse)
+        for g in dict.fromkeys(q.get('klassifikation_id') for q in initial['quellen'] if q.get('informationsart')=='groesse' and q.get('datenfeld') is None):
+            if g is None or g==groesse: quellenauswahl('groesse',klassifikation=g,titel='Bisherige Nachweise zur Größe')
+    st.caption('Größenklasse nach Beschäftigtenzahl: 0–9 / 10–49 / 50–249 / ab 250. Unbekannte Werte leer lassen.')
+
+    st.divider()
+    st.subheader('Klassifikation')
+    rollen=st.multiselect('Lieferkettenrollen',list(labels['rollen']),default=[x for x in initial['rollen'] if x in labels['rollen']],format_func=labels['rollen'].get,key=prefix+'rollen',disabled=lesemodus)
+    for x in rollen:
+        quellenauswahl('rolle','rollen_id',klassifikation=x,titel=labels['rollen'][x])
+        if any(q.get('informationsart')=='rolle' and q.get('klassifikation_id')==x and q.get('datenfeld') is None for q in initial['quellen']): quellenauswahl('rolle',klassifikation=x,titel='Bisherige Nachweise: '+labels['rollen'][x])
+    hauptkategorien=st.multiselect('Hauptkategorien',list(labels['hauptkategorien']),default=[x for x in initial['hauptkategorien'] if x in labels['hauptkategorien']],format_func=labels['hauptkategorien'].get,key=prefix+'hauptkategorien',disabled=lesemodus)
+    for x in hauptkategorien:
+        quellenauswahl('hauptkategorie','hauptkategorie_id',klassifikation=x,titel=labels['hauptkategorien'][x])
+        if any(q.get('informationsart')=='hauptkategorie' and q.get('klassifikation_id')==x and q.get('datenfeld') is None for q in initial['quellen']): quellenauswahl('hauptkategorie',klassifikation=x,titel='Bisherige Nachweise: '+labels['hauptkategorien'][x])
+    subopts=[r['unterkategorie_id'] for r in cat['unterkategorien'] if r['hauptkategorie_id'] in hauptkategorien]
+    subparent={r['unterkategorie_id']:r['hauptkategorie_id'] for r in cat['unterkategorien']}
+    # Strip deselected parent hauptkategorien before widget creation.
+    subkey=prefix+'subs'
+    if subkey in ss: ss[subkey]=[i for i in ss[subkey] if i in subopts]
+    subs=st.multiselect('Unterkategorien',subopts,default=[i for i in initial['unterkategorien'] if i in subopts] if subkey not in ss else None,format_func=lambda i:labels['hauptkategorien'][subparent[i]]+' / '+labels['unterkategorien'][i],key=subkey,disabled=lesemodus)
+
+    for x in subs:
+        quellenauswahl('unterkategorie','unterkategorie_id',klassifikation=x,titel=labels['unterkategorien'][x])
+        if any(q.get('informationsart')=='unterkategorie' and q.get('klassifikation_id')==x and q.get('datenfeld') is None for q in initial['quellen']): quellenauswahl('unterkategorie',klassifikation=x,titel='Bisherige Nachweise: '+labels['unterkategorien'][x])
+
+    st.divider()
+    st.subheader('Standorte')
+    nloc=st.number_input('Anzahl Standorte',min_value=0,max_value=max(100,len(initial['standorte'])),value=len(initial['standorte']),step=1,key=prefix+'nloc',disabled=lesemodus)
+    locs=[]
+    for i in range(nloc):
+        old=initial['standorte'][i] if i<len(initial['standorte']) else {}
+        with st.container(border=True):
+            st.markdown(f"**Standort {i+1}**")
+            k=f'loc{i}_';r={}
+            cols=st.columns(3)
+            with cols[0]:
+                r['ort']=txt('Stadt *',k+'ort',old.get('ort'))
+
+            with cols[1]:
+                r['postleitzahl']=txt('Postleitzahl',k+'postleitzahl',old.get('postleitzahl'))
+
+            with cols[2]:
+                r['laendercode']=txt('Ländercode (ISO Alpha-2)',k+'laendercode',old.get('laendercode','DE'))
+
+            r['strasse_hausnummer']=txt('Straße / Hausnummer',k+'strasse_hausnummer',old.get('strasse_hausnummer'))
+
+            r['adresszusatz']=txt('Adresszusatz',k+'adresszusatz',old.get('adresszusatz'))
+
+            cols=st.columns(2)
+            with cols[0]:
+                r['bundesland_region']=txt('Bundesland / Region',k+'state',old.get('bundesland_region','Nordrhein-Westfalen'))
+
+            with cols[1]:
+                r['beschaeftigtenzahl']=txt('Beschäftigte am Standort',k+'beschaeftigte',old.get('beschaeftigtenzahl'))
+
+            cols=st.columns(2)
+            with cols[0]:
+                r['breitengrad']=txt('Breitengrad',k+'lat',old.get('breitengrad'))
+
+            with cols[1]:
+                r['laengengrad']=txt('Längengrad',k+'lon',old.get('laengengrad'))
+
+            if old.get('standort_id'):r['standort_id']=old['standort_id']
+            locs.append(r)
+            quellenauswahl('standort',standort=i+1,titel=f'Standort {i+1} (gesamter Standort)')
+
+    if st.checkbox('Kartenvorschau der eingetragenen Koordinaten',key=prefix+'map'):
+        points=[]
+        for r in locs:
             try:
-                with st.spinner('Webrecherche und strukturierte Datenaufbereitung …'):
-                    result,urls=research(search_name,cat,key,model)
-                    result=sanitize_ai(result,cat)
-                replace_draft(result,urls=urls,mode='ai')
-            except (RuntimeError,ValueError,TypeError,KeyError) as e:
-                st.error(str(e))
-    if b.button('Demo ohne API',disabled=not overwrite,use_container_width=True):
-        demo=blank('Muster Automotive GmbH (fiktive Demo)')
-        demo.update(website='https://example.org/',description='Fiktiver Datensatz zur Erprobung der automatischen Eingabe. Nicht veröffentlichen.',employee_count=80,size_id=3,roles=[2],categories=[2,4],subcategories=[202,402],research_note='Offline-Demo. Alle Angaben und Quellen sind fiktiv.')
-        demo['locations']=[dict(city='Köln',address_line_1=None,address_line_2=None,postal_code=None,state_province_region='Nordrhein-Westfalen',country_code='DE',latitude=50.94,longitude=6.96,employee_count=None)]
-        demo['sources']=[dict(url='https://example.org/',title='Fiktive Demoquelle',author=None,publisher=None,published_on=None,information_type='company',location_number=None,classification_id=None,evidence_note='Nur zur Funktionsprüfung, kein Beleg.')]
-        replace_draft(demo,mode='demo')
-    if d.button('Neue leere Eingabe',disabled=not overwrite,use_container_width=True):replace_draft(blank(search_name))
-    sel=st.selectbox('Vorhandenes Unternehmen bearbeiten',options=[None]+list(name_by_id),format_func=lambda x:'– auswählen –' if x is None else name_by_id[x])
-    if st.button('Datensatz laden',disabled=sel is None or not overwrite):
-        with connect() as c: existing=load(c,sel)
-        replace_draft(existing,cid=sel,mode='existing')
+                lat,lon=float(r['breitengrad'].replace(',','.')),float(r['laengengrad'].replace(',','.'))
+                if -90<=lat<=90 and -180<=lon<=180:points.append({'lat':lat,'lon':lon})
+            except ValueError:pass
+        if points:st.map(points)
+        else:st.info('Noch keine vollständigen gültigen Koordinaten.')
 
-initial=ss.draft; prefix=f'draft_{ss.version}_'
-if ss.mode=='ai': st.info('KI-Vorschläge wurden in die Eingabefelder übernommen. Bitte alle Angaben und Quellen prüfen.')
-if ss.mode=='demo': st.warning('Fiktive Offline-Demo; nicht als tatsächliche Recherche verwenden.')
-if ss.edit_id is not None: st.info(f'Bearbeitung der Unternehmens-ID {ss.edit_id}. Änderungen setzen eine Freigabe zurück.')
-if initial.get('research_note'): st.warning(initial['research_note'])
-if ss.research_urls:
-    with st.expander('Vom API-Suchwerkzeug gemeldete URLs (noch nicht inhaltlich verifiziert)'):
-        for url in ss.research_urls: st.text(url)
+    if not lesemodus and len(zugeordnete_alt)<len(initial['quellen']):
+        st.warning('Einige bisherige Quellenverknüpfungen passen nicht mehr zur aktuellen Auswahl. Bitte prüfen: Diese werden beim Speichern entfernt; die Quellen selbst bleiben erhalten.')
+        st.dataframe([q for i,q in enumerate(initial['quellen']) if i not in zugeordnete_alt],hide_index=True)
 
-def txt(label,key,value=None,area=False,**kw):
-    f=st.text_area if area else st.text_input
-    return f(label,value='' if value is None else str(value),key=prefix+key,**kw)
-
-def select(label,key,options,value=None,formatter=str):
-    return st.selectbox(label,options,index=options.index(value) if value in options else 0,format_func=formatter,key=prefix+key)
-
-st.subheader('2 · Unternehmensinformationen')
-col1,col2=st.columns(2)
-with col1: name=txt('Unternehmensname *','name',initial.get('name'))
-with col2: website=txt('Website','website',initial.get('website'))
-description=txt('Beschreibung','description',initial.get('description'),area=True,height=100)
-col1,col2=st.columns(2)
-with col1: employees=txt('Beschäftigte (Gesamtunternehmen)','employee_count',initial.get('employee_count'))
-with col2: size=select('Unternehmensgröße','size',[None]+list(labels['sizes']),initial.get('size_id'),lambda i:'Unbekannt / automatisch aus Beschäftigtenzahl' if i is None else labels['sizes'][i])
-st.caption('Größenklasse nach Beschäftigtenzahl: 0–9 / 10–49 / 50–249 / ab 250. Unbekannte Werte leer lassen.')
-st.subheader('3 · Klassifikation')
-roles=st.multiselect('Lieferkettenrollen',list(labels['roles']),default=[x for x in initial['roles'] if x in labels['roles']],format_func=labels['roles'].get,key=prefix+'roles')
-categories=st.multiselect('Hauptkategorien',list(labels['categories']),default=[x for x in initial['categories'] if x in labels['categories']],format_func=labels['categories'].get,key=prefix+'categories')
-subopts=[r['subcategory_id'] for r in cat['subcategories'] if r['maincategory_id'] in categories]
-subparent={r['subcategory_id']:r['maincategory_id'] for r in cat['subcategories']}
-# Strip deselected parent categories before widget creation.
-subkey=prefix+'subs'
-if subkey in ss: ss[subkey]=[i for i in ss[subkey] if i in subopts]
-subs=st.multiselect('Unterkategorien',subopts,default=[i for i in initial['subcategories'] if i in subopts] if subkey not in ss else None,format_func=lambda i:labels['categories'][subparent[i]]+' / '+labels['subcategories'][i],key=subkey)
-
-st.subheader('4 · Standorte')
-nloc=st.number_input('Anzahl Standorte',min_value=0,max_value=max(100,len(initial['locations'])),value=len(initial['locations']),step=1,key=prefix+'nloc')
-locs=[]
-for i in range(nloc):
-    old=initial['locations'][i] if i<len(initial['locations']) else {}
-    with st.expander(f'Standort {i+1} · {old.get("city") or "neu"}',expanded=True):
-        k=f'loc{i}_';r={}
-        cols=st.columns(3)
-        with cols[0]:r['city']=txt('Stadt *',k+'city',old.get('city'))
-        with cols[1]:r['postal_code']=txt('Postleitzahl',k+'postal_code',old.get('postal_code'))
-        with cols[2]:r['country_code']=txt('Ländercode (ISO Alpha-2)',k+'country_code',old.get('country_code','DE'))
-        r['address_line_1']=txt('Straße / Hausnummer',k+'address_line_1',old.get('address_line_1'))
-        r['address_line_2']=txt('Adresszusatz',k+'address_line_2',old.get('address_line_2'))
-        cols=st.columns(2)
-        with cols[0]:r['state_province_region']=txt('Bundesland / Region',k+'state',old.get('state_province_region','Nordrhein-Westfalen'))
-        with cols[1]:r['employee_count']=txt('Beschäftigte am Standort',k+'employees',old.get('employee_count'))
-        cols=st.columns(2)
-        with cols[0]:r['latitude']=txt('Breitengrad',k+'lat',old.get('latitude'))
-        with cols[1]:r['longitude']=txt('Längengrad',k+'lon',old.get('longitude'))
-        if old.get('location_id'):r['location_id']=old['location_id']
-        locs.append(r)
-if st.checkbox('Kartenvorschau der eingetragenen Koordinaten',key=prefix+'map'):
-    points=[]
-    for r in locs:
+    daten=dict(name=name,webseite=webseite,beschreibung=beschreibung,beschaeftigtenzahl=beschaeftigte,groessen_id=groesse,rollen=rollen,hauptkategorien=hauptkategorien,unterkategorien=subs,standorte=locs,quellen=quellen)
+    if pruefmodus: return daten
+    st.divider()
+    st.subheader('Speichern')
+    st.write(f'Unternehmen: {name or "Noch nicht angegeben"} · Standorte: {len(locs)} · Quellenverknüpfungen: {len(quellen)}')
+    freigeben=False; pruefer=''; notiz=''; geprueft=False
+    if cid is None and mode=='manual':
+        freigeben=st.radio('Status beim Speichern',['ausstehend','freigegeben'],format_func=statuses.get,horizontal=True,key=prefix+'erststatus')=='freigegeben'
+        if freigeben:
+            pruefer=txt('Prüfende Person / Kürzel (öffentlich sichtbar)','erstpruefer')
+            notiz=txt('Prüfnotiz (freiwillig)','erstnotiz',area=True)
+            geprueft=st.checkbox('Ich habe die Angaben und Quellen tatsächlich überprüft.',key=prefix+'erstgeprueft')
+            st.caption('Für eine Freigabe gelten weiterhin mindestens eine Quellenverknüpfung und ein Standort mit gültigen Koordinaten.')
+    elif cid is None: st.caption('KI-gestützte Datensätze werden zur Überprüfung vorgemerkt.')
+    else: st.caption('Der bisherige Freigabestatus und die Prüfvermerke bleiben bei der Datenpflege unverändert.')
+    confirm=st.checkbox('Ich möchte die Angaben speichern.',key=prefix+'confirm')
+    if st.button('Änderungen speichern' if cid is not None else 'Unternehmen speichern',key=prefix+'save',disabled=not confirm,type='primary'):
         try:
-            lat,lon=float(r['latitude'].replace(',','.')),float(r['longitude'].replace(',','.'))
-            if -90<=lat<=90 and -180<=lon<=180:points.append({'lat':lat,'lon':lon})
-        except ValueError:pass
-    if points:st.map(points)
-    else:st.info('Noch keine vollständigen gültigen Koordinaten.')
-
-st.subheader('5 · Quellen und Informationsnachweise')
-st.caption('Eine Quelle kann mehrfach mit verschiedenen Informationen verknüpft werden. Gleiche Quellenmetadaten werden zentral wiederverwendet.')
-ns=st.number_input('Anzahl Quellenverknüpfungen',min_value=0,max_value=max(250,len(initial['sources'])),value=len(initial['sources']),step=1,key=prefix+'ns')
-kindnames={'company':'Unternehmen','location':'Standort','size':'Unternehmensgröße','employees':'Beschäftigte','role':'Lieferkettenrolle','category':'Hauptkategorie','subcategory':'Unterkategorie'}
-sources=[]
-for i in range(ns):
-    old=initial['sources'][i] if i<len(initial['sources']) else {};k=f'src{i}_'
-    with st.expander(f'Nachweis {i+1} · {old.get("title") or kindnames.get(old.get("information_type"),"neu")}',expanded=(i<5)):
-        r={}
-        r['url']=txt('Quellen-URL *',k+'url',old.get('url'))
-        r['title']=txt('Titel',k+'title',old.get('title'))
-        cols=st.columns(3)
-        for j,(field,label) in enumerate([('author','Autor'),('publisher','Herausgeber'),('published_on','Veröffentlichungsdatum')]):
-            with cols[j]:r[field]=txt(label,k+field,old.get(field))
-        kind=select('Informationsart',k+'kind',list(kindnames),old.get('information_type','company'),kindnames.get);r['information_type']=kind
-        r['location_number']=None;r['classification_id']=None
-        if kind in ('location','employees'):
-            r['location_number']=select('Standortbezug',k+'loc',[None]+list(range(1,nloc+1)),old.get('location_number'),lambda v:'Gesamtunternehmen / kein Standort' if v is None else f'{v} · {locs[v-1]["city"] or "Standort"}')
-        if kind in ('role','category','subcategory','size'):
-            opts,lk={'role':(roles,'roles'),'category':(categories,'categories'),'subcategory':(subs,'subcategories'),'size':([size] if size is not None else [],'sizes')}[kind]
-            r['classification_id']=select('Belegte Klassifikation',k+'class_'+kind,[None]+opts,old.get('classification_id'),lambda v:'– auswählen –' if v is None else labels[lk][v])
-        r['evidence_note']=txt('Beleg / Anmerkung',k+'note',old.get('evidence_note'),area=True,height=75)
-        sources.append(r)
-
-st.subheader('6 · Speichern')
-st.caption('Speichert alle Angaben und Verknüpfungen gemeinsam. Keine automatische Freigabe und kein Upload.')
-confirm=st.checkbox('Ich möchte diesen Entwurf als ungeprüften Datensatz speichern.',key=prefix+'confirm')
-if st.button('Unternehmen speichern (pending)',disabled=not confirm,type='primary'):
-    try:
-        with connect() as c:
-            cid=save(c,dict(name=name,website=website,description=description,employee_count=employees,size_id=size,roles=roles,categories=categories,subcategories=subs,locations=locs,sources=sources),ss.edit_id)
-        with connect() as c: fresh=load(c,cid)
-        ss.draft=fresh;ss.edit_id=cid;ss.version+=1;ss.mode='existing';ss.flash=f'Unternehmen #{cid} gespeichert. Status: Überprüfung ausstehend.'
-        st.rerun()
-    except (ValueError,sqlite3.Error) as e:st.error(str(e))
-if ss.get('flash'):st.success(ss.pop('flash'))
-
-st.divider()
-st.header('Datenfreigabe · einfacher Prototyp')
-st.caption('Nur nach tatsächlicher inhaltlicher Kontrolle. Statusänderungen gelten für das gesamte Unternehmen.')
-if companies:
-    rid=st.selectbox('Unternehmen zur Prüfung',list(name_by_id),format_func=lambda x:name_by_id[x],key='review_company')
-    with connect() as c:
-        rd=load(c,rid); current=dict(c.execute('SELECT review_status,reviewed_by,reviewed_at,review_note FROM company WHERE company_id=?',(rid,)).fetchone())
-    st.write('Aktueller Status: **'+statuses[current['review_status']]+'**')
-    st.write(current.get('reviewed_by') or '',current.get('reviewed_at') or '',current.get('review_note') or '')
-    with st.expander('Daten und Quellen vollständig einsehen'):
-        st.write({k:rd[k] for k in ['name','website','description','employee_count']})
-        st.write({k:[labels[k][x] for x in rd[k]] for k in ['roles','categories','subcategories']})
-        st.write(rd['locations']);st.write(rd['sources'])
-    status=st.selectbox('Neuer Status',list(statuses),format_func=statuses.get,key=f'rstatus{rid}')
-    reviewer=st.text_input('Prüfende Person / Kürzel (öffentlich sichtbar)',key=f'reviewer{rid}')
-    note=st.text_area('Prüfnotiz (öffentlich sichtbar; keine vertraulichen Angaben)',key=f'note{rid}')
-    checked=st.checkbox('Ich habe die Angaben, Standortkoordinaten, Klassifikationen und Quellen tatsächlich überprüft.',key=f'rcheck{rid}')
-    if st.button('Prüfentscheidung speichern'):
-        try:
-            if '(fiktive Demo)' in rd['name'] and status=='approved':raise ValueError('Fiktive Demo darf nicht veröffentlicht werden.')
-            with connect() as c:set_status(c,rid,status,reviewer,note,checked)
-            ss.flash='Prüfentscheidung gespeichert.';st.rerun()
+            with connect() as c:
+                cid=save(c,daten,cid,status_beibehalten=mode=='existing')
+                if freigeben:
+                    if '(fiktive Demo)' in name: raise ValueError('Fiktive Beispieldaten dürfen nicht veröffentlicht werden.')
+                    set_status(c,cid,'freigegeben',pruefer,notiz,geprueft)
+                fresh=load(c,cid)
+                gespeicherter_status=c.execute('SELECT freigabestatus FROM unternehmen WHERE unternehmen_id=?',(cid,)).fetchone()[0]
+            ss.flash=f'Unternehmen #{cid} gespeichert. Status: {statuses[gespeicherter_status]}.'
+            ss['review_reset']=cid
+            if mode=='existing':
+                ss.pflege_draft=fresh;ss.pflege_version+=1
+                st.rerun()
+            else: replace_draft(blank())
         except (ValueError,sqlite3.Error) as e:st.error(str(e))
-st.subheader('Unternehmensbestand')
-st.dataframe([{'ID':x['company_id'],'Unternehmen':x['name'],'Freigabe':statuses[x['review_status']]} for x in companies],hide_index=True,use_container_width=True)
+
+
+# Die vollständige Dateneingabe liegt in einer Registerkarte; andere Register dienen der Verwaltung.
+if ss.get('flash'): st.success(ss.pop('flash'))
+with register[0]:
+    st.subheader('KI-gestützte oder manuelle Dateneingabe')
+    st.info('Nur Modellwissen: keine Websuche, keine automatisch verifizierten Quellen. Die KI kann veraltete oder falsche Angaben liefern.')
+    # Zurücksetzen betrifft ausschließlich die Eingabemaske, niemals die Datenbank.
+    _,rechts=st.columns([4,1])
+    with rechts:
+        if st.button('Alles löschen',use_container_width=True): ss['reset_requested']=True
+    if ss.get('reset_requested'):
+        st.warning('Alle ungespeicherten Eingaben verwerfen? Gespeicherte Unternehmen bleiben unverändert.')
+        x,y=st.columns(2)
+        if x.button('Eingaben wirklich löschen',type='primary'):
+            ss['reset_requested']=False;ss['research_name']='';replace_draft(blank())
+        if y.button('Abbrechen'):
+            ss['reset_requested']=False;st.rerun()
+    search_name=st.text_input('Name des zu recherchierenden Unternehmens',placeholder='z. B. DEUTZ AG',key='research_name')
+    if not (key and model): st.caption('Bitte zuerst den API-Schlüssel und das Modell in der Registerkarte KI einrichten.')
+    st.caption('Die KI-Befüllung ersetzt die aktuellen Formularangaben. Bitte vor einer neuen Abfrage benötigte Änderungen speichern.')
+    if st.button('Mit KI ausfüllen',type='primary',disabled=not (search_name.strip() and key and model)):
+        start=time.monotonic()
+        try:
+            with st.spinner('KI-Wissensabfrage läuft …'):
+                result,urls=research_thki(search_name,cat,key,model,timeout=wartezeit,on_request=lambda auftrag:ss.__setitem__('letzter_rechercheauftrag',auftrag),anweisung=aktive_anweisung)
+                result=sanitize_ai(result,cat)
+            ss.flash=f'KI-Vorschlag erhalten nach {time.monotonic()-start:.1f} s. Eingaben weiter unten prüfen.'
+            replace_draft(result,urls=urls,mode='ai')
+        except (RuntimeError,ValueError,TypeError,KeyError,AttributeError) as e:
+            st.error(f'{e} ({time.monotonic()-start:.1f} s). Der bisherige Entwurf bleibt erhalten.')
+
+    unternehmensformular(ss.draft,f'draft_{ss.version}_',mode=ss.mode)
+
+with register[1]:
+    st.subheader('Datenfreigabe')
+    st.caption('Nur nach tatsächlicher inhaltlicher Kontrolle. Statusänderungen gelten für das gesamte Unternehmen.')
+    reset_ids=ss.pop('review_reset_ids',[])
+    if ss.get('review_reset') is not None: reset_ids.append(ss.pop('review_reset'))
+    for reset_id in reset_ids:
+        for k in ('rcheck','rstatus','reviewer','note'): ss.pop(f'{k}{reset_id}',None)
+    filter_status=st.multiselect('Nach Freigabestatus filtern',list(statuses),default=['ausstehend'],format_func=statuses.get,key='review_filter')
+    suchbegriff=st.text_input('Unternehmen suchen',key='review_search').strip().casefold()
+    review_ids=[x['unternehmen_id'] for x in companies if (not filter_status or x['freigabestatus'] in filter_status) and suchbegriff in x['name'].casefold()]
+    st.caption(f'{len(review_ids)} passende Unternehmen. Ohne Statusauswahl werden alle angezeigt.')
+    if review_ids:
+        if ss.get('review_company') not in review_ids: ss.pop('review_company',None)
+        rid=st.selectbox('Unternehmen zur Prüfung',review_ids,format_func=lambda x:name_by_id[x],key='review_company')
+        with connect() as c:
+            rd=load(c,rid); current=dict(c.execute('SELECT freigabestatus,geprueft_von,geprueft_am,pruefnotiz FROM unternehmen WHERE unternehmen_id=?',(rid,)).fetchone())
+        st.write('Aktueller Status: **'+statuses[current['freigabestatus']]+'**')
+        st.write(current.get('geprueft_von') or '',current.get('geprueft_am') or '',current.get('pruefnotiz') or '')
+        # Eigener Formularzustand: Auswahlwechsel, neue Datenpflege/Quellenänderungen und
+        # Umschalten des Modus laden den aktuellen Datenbankstand und neue Widget-Schlüssel.
+        if ss.get('review_form_id')!=rid or rid in reset_ids:
+            ss.review_form_id=rid;ss.review_form_version=ss.get('review_form_version',0)+1
+            ss.review_edit=False
+        def review_modus_wechsel():
+            ss.review_edit=not ss.get('review_edit',False)
+            ss.review_form_version=ss.get('review_form_version',0)+1
+        edit=ss.get('review_edit',False)
+        st.button('Bearbeitungsmodus verlassen (ungespeicherte Änderungen verwerfen)' if edit else 'Bearbeitungsmodus aktivieren',key=f'review_edit_{rid}',on_click=review_modus_wechsel)
+        st.caption('Bearbeitungsmodus: Änderungen werden mit der Entscheidung gespeichert. Beim Wechsel des Unternehmens werden ungespeicherte Eingaben verworfen.' if edit else 'Ansichtsmodus: Daten und Quellen sind schreibgeschützt.')
+        daten=unternehmensformular(rd,f'review_{rid}_{ss.review_form_version}_',cid=rid,mode='review',lesemodus=not edit,pruefmodus=True)
+        st.divider()
+        st.subheader('Prüfentscheidung')
+        reviewer=st.text_input('Prüfende Person / Kürzel (öffentlich sichtbar)',value=current.get('geprueft_von') or '',key=f'reviewer{rid}')
+        note=st.text_area('Prüfnotiz (öffentlich sichtbar; keine vertraulichen Angaben)',value=current.get('pruefnotiz') or '',key=f'note{rid}')
+        checked=st.checkbox('Ich habe die Angaben, Standortkoordinaten, Klassifikationen und Quellen tatsächlich überprüft.',key=f'rcheck{rid}')
+        st.caption('Eine Statusentscheidung speichert im Bearbeitungsmodus zugleich die geänderten Unternehmensdaten.')
+        gewaehlt=None
+        cols=st.columns(4)
+        for col,status,button_label in zip(cols,statuses,['Zur Prüfung','Freigeben','Ablehnen','Sperren']):
+            if col.button(button_label,key=f'review_action_{rid}_{status}',type='primary' if status=='freigegeben' else 'secondary',use_container_width=True): gewaehlt=status
+        nur_speichern=edit and st.button('Nur Änderungen speichern (Status beibehalten)',key=f'review_save_{rid}')
+        if gewaehlt is not None or nur_speichern:
+            try:
+                if gewaehlt=='freigegeben' and '(fiktive Demo)' in (daten['name'] if edit else rd['name']):raise ValueError('Fiktive Beispieldaten dürfen nicht veröffentlicht werden.')
+                with connect() as c:
+                    if edit: save(c,daten,rid,status_beibehalten=True)
+                    if gewaehlt is not None: set_status(c,rid,gewaehlt,reviewer,note,checked)
+                ss.flash='Änderungen gespeichert.' if nur_speichern else f'Prüfentscheidung gespeichert: {statuses[gewaehlt]}.'
+                ss['review_reset']=rid
+                # Falls dasselbe Unternehmen auch in der Datenpflege geöffnet ist, darf
+                # der dortige alte Entwurf nicht unbemerkt über die neuen Daten schreiben.
+                if ss.get('pflege_id')==rid and edit:
+                    ss.pflege_veraltet=True
+                st.rerun()
+            except (ValueError,sqlite3.Error) as e:st.error(str(e))
+
+    else: st.info('Keine Unternehmen entsprechen den gewählten Filtern.')
+
+with register[2]:
+    st.subheader('Bestehende Unternehmen bearbeiten')
+    st.caption('Die Bearbeitung erfolgt direkt hier. Ungespeicherte Eingaben in der Registerkarte Dateneingabe bleiben erhalten.')
+    suchpflege=st.text_input('Unternehmen suchen',key='pflege_suche').strip().casefold()
+    ids_pflege=[x for x in name_by_id if suchpflege in name_by_id[x].casefold()]
+    sel=st.selectbox('Vorhandenes Unternehmen',options=[None]+ids_pflege,format_func=lambda x:'– auswählen –' if x is None else name_by_id[x],key='pflege_auswahl')
+    if 'pflege_version' not in ss: ss.pflege_version=0;ss.pflege_id=None
+    if st.button('Unternehmen zur Bearbeitung öffnen',disabled=sel is None,type='primary',key='pflege_load'):
+        if ss.pflege_id is not None: ss.pflege_pending=sel
+        else:
+            with connect() as c: ss.pflege_draft=load(c,sel)
+            ss.pflege_id=sel;ss.pflege_version+=1;ss.pflege_veraltet=False
+            st.rerun()
+    if ss.get('pflege_pending') is not None:
+        st.warning('Aktuelle ungespeicherte Änderungen in der Datenpflege verwerfen und ausgewähltes Unternehmen öffnen?')
+        a,b=st.columns(2)
+        if a.button('Ja, Unternehmen öffnen',key='pflege_yes'):
+            target=ss.pop('pflege_pending')
+            with connect() as c: ss.pflege_draft=load(c,target)
+            ss.pflege_id=target;ss.pflege_version+=1;ss.pflege_veraltet=False;st.rerun()
+        if b.button('Abbrechen',key='pflege_no'):
+            ss.pop('pflege_pending');st.rerun()
+    if ss.pflege_id in name_by_id:
+        st.divider()
+        st.write('Geöffnet: **'+name_by_id[ss.pflege_id]+'**')
+        if ss.get('pflege_veraltet',False):
+            st.warning('Dieser Datensatz wurde in der Datenfreigabe geändert. Bitte öffne ihn erneut, bevor du weitere Änderungen speicherst.')
+        else:
+            unternehmensformular(ss.pflege_draft,f'pflege_{ss.pflege_version}_',cid=ss.pflege_id,mode='existing')
+    else: st.info('Wähle ein Unternehmen aus, um alle Angaben zu bearbeiten.')
+
+with register[3]:
+    st.subheader('Quellenübersicht')
+    st.caption('Zentraler Quellenbestand einschließlich aller Informationsnachweise.')
+    query=st.text_input('Quellen suchen (Titel, URL, Autor oder Herausgeber)',key='quellensuche').strip().casefold()
+    nur_verwendet=st.checkbox('Nur verknüpfte Quellen anzeigen',key='nur_verwendete_quellen')
+    gefiltert=[q for q in source_rows if (not nur_verwendet or q['verwendungen']) and query in ' '.join(str(q.get(f) or '') for f in ('titel','url','autor','herausgeber')).casefold()]
+    st.metric('Quellen',len(gefiltert))
+    st.dataframe([{'ID':q['quellen_id'],'Titel':q['titel'],'URL':q['url'],'Autor':q['autor'],'Herausgeber':q['herausgeber'],'Veröffentlicht am':q['veroeffentlicht_am'],'Abgerufen am':q['abgerufen_am'],'Verknüpfungen':q['verwendungen']} for q in gefiltert],hide_index=True,use_container_width=True,column_config={'URL':st.column_config.LinkColumn('URL')})
+    if gefiltert:
+        sid=st.selectbox('Quelle und Verknüpfungen im Detail', [q['quellen_id'] for q in gefiltert],format_func=lambda x:f'{source_by_id[x]["titel"] or source_by_id[x]["url"]} · Nr. {x}',key='quelle_detail')
+        q=source_by_id[sid]
+        st.write(q['titel'] or q['url']);st.write(q['url'])
+        if q.get('notizen'): st.write(q['notizen'])
+        with connect() as c:
+            refs=[dict(r) for r in c.execute("""SELECT v.*,u.name AS unternehmen,l.ort AS ort,gr.name AS groesse,ro.name AS rolle,h.name AS hauptkategorie,sub.name AS unterkategorie
+                FROM quellenverknuepfung v LEFT JOIN standort l ON l.standort_id=v.standort_id
+                LEFT JOIN unternehmen u ON u.unternehmen_id=coalesce(v.unternehmen_id,l.unternehmen_id)
+                LEFT JOIN unternehmensgroesse gr ON gr.groessen_id=v.groessen_id LEFT JOIN lieferkettenrolle ro ON ro.rollen_id=v.rollen_id
+                LEFT JOIN hauptkategorie h ON h.hauptkategorie_id=v.hauptkategorie_id LEFT JOIN unterkategorie sub ON sub.unterkategorie_id=v.unterkategorie_id
+                WHERE v.quellen_id=? ORDER BY u.name,l.ort,v.informationsart,v.datenfeld""",(sid,))]
+        if refs:
+            st.dataframe([{'Unternehmen':r['unternehmen'] or 'Stammdaten','Standort':r['ort'],'Informationsart':ART_BEZEICHNUNGEN[r['informationsart']], 'Datenfeld':FELD_BEZEICHNUNGEN.get(r['datenfeld'],'Allgemein'), 'Klassifikation':next((r[k] for k in ('groesse','rolle','hauptkategorie','unterkategorie') if r[k]),None),'Belegnotiz':r['belegnotiz']} for r in refs],hide_index=True,use_container_width=True)
+        else: st.info('Diese Quelle ist derzeit nicht verknüpft.')
+        st.divider()
+        st.subheader('Quelle bearbeiten')
+        st.caption('Änderungen gelten zentral für alle Verknüpfungen dieser Quelle. Bereits freigegebene betroffene Unternehmen werden erneut zur Prüfung vorgemerkt.')
+        with st.form(f'quelle_bearbeiten_{sid}_{ss.get("quellen_version",0)}'):
+            edited={}
+            for f,l in [('url','Quellen-URL *'),('titel','Titel'),('autor','Autor'),('herausgeber','Herausgeber'),('veroeffentlicht_am','Veröffentlichungsdatum'),('abgerufen_am','Abrufdatum * (JJJJ-MM-TT)')]:
+                edited[f]=st.text_input(l,value=q.get(f) or '')
+            edited['notizen']=st.text_area('Notizen (öffentlich sichtbar)',value=q.get('notizen') or '')
+            ok=st.checkbox('Ich möchte die zentrale Quelle für alle Verknüpfungen aktualisieren.')
+            if st.form_submit_button('Quellenänderungen speichern',type='primary'):
+                if not ok: st.error('Bitte die zentrale Änderung bestätigen.')
+                else:
+                    try:
+                        with connect() as c: betroffen=quelle_bearbeiten(c,sid,edited)
+                        ss['review_reset_ids']=betroffen
+                        ss['quellen_version']=ss.get('quellen_version',0)+1
+                        ss.flash=f'Quelle gespeichert. {len(betroffen)} Unternehmensfreigabe(n) zurückgesetzt.'
+                        st.rerun()
+                    except (ValueError,sqlite3.Error) as e: st.error(str(e))
+
+    else: st.info('Keine passenden Quellen vorhanden.')
+
+with register[4]:
+    st.subheader('Unternehmensbestand')
+    cols=st.columns(5)
+    cols[0].metric('Unternehmen',len(companies))
+    for col,(status,label) in zip(cols[1:],statuses.items()):
+        col.metric(label,counts[status])
+    st.caption(f'Datenbank: {DB.name}')
+    st.caption('Die Datenbank ist für das öffentliche Repository vorgesehen. Keine vertraulichen Angaben speichern.')
+    st.dataframe([{'ID':x['unternehmen_id'],'Unternehmen':x['name'],'Freigabe':statuses[x['freigabestatus']]} for x in companies],hide_index=True,use_container_width=True)

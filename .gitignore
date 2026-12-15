@@ -8,3 +8,5 @@ __pycache__/
 *.db-journal
 backups/
 local_preview/
+
+02_Data_Management/rechercheanweisung_lokal.txt
