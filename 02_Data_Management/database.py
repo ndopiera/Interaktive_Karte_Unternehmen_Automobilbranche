@@ -66,6 +66,7 @@ def ids(cat,key):
 
 def size_for(n,cat=None):
     if n is None: return None
+    if cat is not None and not cat['groessen']: return None
     if cat is None or not any('beschaeftigte_min' in r for r in cat['groessen']):
         return 1 if n<10 else 2 if n<50 else 3 if n<250 else 4
     treffer=[r['groessen_id'] for r in cat['groessen'] if r.get('beschaeftigte_min') is not None and r['beschaeftigte_min']<=n and (r.get('beschaeftigte_max') is None or n<=r['beschaeftigte_max'])]

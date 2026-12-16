@@ -108,3 +108,8 @@ Die folgenden projektbezogenen Arbeitsdefinitionen dienen der Zuordnung in der U
 | `unterkategorie` | Nachweis einer Unterkategoriezuordnung oder der Definition einer Unterkategorie. |
 
 Die Statuswerte sind im vorangehenden Abschnitt beschrieben. Für Recycling ist zunächst keine Unterkategorie angelegt; eine direkte Zuordnung der Hauptkategorie ist möglich.
+
+
+### Geschütztes Löschen (Version 18)
+
+Unreferenzierte Klassifikationen können über die Verwaltungsoberfläche nach Bestätigung und SQLite-Sicherung gelöscht werden. Unternehmenszuordnungen, Quellenverknüpfungen und untergeordnete Kategorien verhindern das Löschen. Keine kaskadierende Löschung von fachlichen Daten. Tabellen und Spalten bleiben unverändert.

@@ -7,7 +7,7 @@ def texteingabe(label, **kwargs):
     return st.text_input(label, autocomplete="off", **kwargs)
 
 from database import DB, backup_ordner, connect, catalog, blank, sanitize_ai, save, load, set_status, quelle_bearbeiten, size_for, LOCATION_FIELDS, SOURCE_FIELDS, schema_erweitern, FELD_BEZEICHNUNGEN, ART_BEZEICHNUNGEN
-from klassifikationen import aktualisiere_klassifikationen, groessen_migration, klassifikation_speichern
+from klassifikationen import aktualisiere_klassifikationen, groessen_migration, klassifikation_speichern, klassifikation_verwendungen, klassifikation_loeschen, entferne_entwurfsreferenzen
 from modell_einstellungen import STANDARD_MODELL, lade_standardmodell, speichere_standardmodell, modelloptionen
 from veroeffentlichung import sichere_datenbank
 from research import research_thki, thki_models, pruefe_verbindung, rechercheauftrag, lade_rechercheanweisung, speichere_rechercheanweisung, STANDARD_RECHERCHEANWEISUNG
@@ -171,6 +171,9 @@ with ki:
 
 
 ss=st.session_state
+if ss.get('klass_entwurf_bereinigen'):
+    art,ident_alt=ss.pop('klass_entwurf_bereinigen')
+    entferne_entwurfsreferenzen(ss,art,ident_alt,widgets=True)
 if 'draft' not in ss:
     ss.draft=blank();ss.version=0;ss.edit_id=None;ss.research_urls=[];ss.mode='manual'
 
@@ -188,6 +191,7 @@ def unternehmensformular(initial,prefix,cid=None,mode="manual",lesemodus=False,p
         return f(label,value='' if value is None else str(value),key=prefix+key,disabled=lesemodus,**kw)
 
     def select(label,key,options,value=None,formatter=str):
+        if prefix+key in ss and ss[prefix+key] not in options: ss[prefix+key]=None if None in options else options[0]
         return st.selectbox(label,options,index=options.index(value) if value in options else 0,format_func=formatter,key=prefix+key,disabled=lesemodus)
 
     quellen=[]
@@ -260,6 +264,9 @@ def unternehmensformular(initial,prefix,cid=None,mode="manual",lesemodus=False,p
 
     st.divider()
     st.subheader('Klassifikation')
+    for feld in ('rollen','hauptkategorien'):
+        if prefix+feld in ss:
+            ss[prefix+feld]=[i for i in ss[prefix+feld] if i in labels[feld]]
     rollen=st.multiselect('Lieferkettenrollen',list(labels['rollen']),default=[x for x in initial['rollen'] if x in labels['rollen']],format_func=labels['rollen'].get,key=prefix+'rollen',disabled=lesemodus)
     for x in rollen:
         quellenauswahl('rolle','rollen_id',klassifikation=x,titel=labels['rollen'][x])
@@ -547,7 +554,7 @@ with uebersicht:
 
 with klassifikationen:
     st.subheader('Klassifikationen und Definitionen')
-    st.caption('Stammdaten ergänzen und bearbeiten. Bestehende IDs, Unternehmenszuordnungen, Quellen und Freigabestatus bleiben erhalten. Die KI erhält den aktuellen Katalog.')
+    st.caption('Stammdaten ergänzen, bearbeiten und ungenutzte Einträge löschen. Bestehende Unternehmenszuordnungen, Quellen und Freigabestatus bleiben erhalten. Die KI erhält den aktuellen Katalog.')
     if ss.get('klass_meldung'): st.success(ss.pop('klass_meldung'))
     typen={'rollen':('Lieferkettenrollen','rollen_id'),'hauptkategorien':('Hauptkategorien','hauptkategorie_id'),'unterkategorien':('Unterkategorien','unterkategorie_id'),'groessen':('Unternehmensgrößen','groessen_id')}
     klass_art=st.selectbox('Klassifikationsart',list(typen),format_func=lambda x:typen[x][0],key='klass_art')
@@ -560,7 +567,9 @@ with klassifikationen:
     rows=[{'ID':r[idcol],**({'Hauptkategorie':labels['hauptkategorien'].get(r['hauptkategorie_id'],'')} if klass_art=='unterkategorien' else {}),'Bezeichnung':r['name'],'Definition':r.get('definition'),**({'Beschäftigte ab':r.get('beschaeftigte_min'),'Beschäftigte bis':r.get('beschaeftigte_max')} if klass_art=='groessen' else {})} for r in eintraege.values()]
     if rows: st.dataframe(rows,hide_index=True,use_container_width=True,column_config={'Definition':st.column_config.TextColumn('Definition',width='large')})
     else: st.info('Noch keine Einträge vorhanden.')
-    ident=st.selectbox('Eintrag bearbeiten oder ergänzen',[None]+list(eintraege),format_func=klass_label,key='klass_eintrag_'+klass_art)
+    auswahl_key='klass_eintrag_'+klass_art
+    if ss.get(auswahl_key) not in eintraege: ss.pop(auswahl_key,None)
+    ident=st.selectbox('Eintrag bearbeiten, ergänzen oder löschen',[None]+list(eintraege),format_func=klass_label,key=auswahl_key)
     alt=eintraege.get(ident,{})
     kv=str(ss.get('klass_version',0)); kp=f'klass_{klass_art}_{ident}_{kv}'
     with st.form(kp):
@@ -576,7 +585,11 @@ with klassifikationen:
             with c1: minimum=texteingabe('Beschäftigte ab (einschließlich)',value=str(alt['beschaeftigte_min']) if alt.get('beschaeftigte_min') is not None else '',key=kp+'_min')
             with c2: maximum=texteingabe('Beschäftigte bis (einschließlich)',value=str(alt['beschaeftigte_max']) if alt.get('beschaeftigte_max') is not None else '',key=kp+'_max')
             st.caption('Leere Obergrenze = unbegrenzt. Beide leer = nur manuelle Auswahl bei unbekannter oder nicht abgedeckter Beschäftigtenzahl. Bereiche dürfen sich nicht überschneiden; bestehende Unternehmenszuordnungen werden nicht automatisch verändert.')
-        if st.form_submit_button('Klassifikation speichern',type='primary'):
+        speichern_col, loeschen_col=st.columns(2)
+        with speichern_col: speichern=st.form_submit_button('Klassifikation speichern',type='primary',use_container_width=True)
+        with loeschen_col: loeschen=st.form_submit_button('Klassifikation löschen',disabled=ident is None,use_container_width=True)
+        if speichern:
+            ss.pop('klass_loeschanfrage',None)
             try:
                 # Vor Änderung sichern; bei Validierungsfehler bleibt die DB unverändert.
                 sicherung=sichere_datenbank(DB)
@@ -585,7 +598,37 @@ with klassifikationen:
                 ss['klass_meldung']=f'Klassifikation gespeichert (ID {neu_id}). Sicherung: {sicherung.name}'
                 st.rerun()
             except (ValueError,OSError,sqlite3.Error,RuntimeError) as e: st.error(str(e))
-    st.caption('Löschen ist bewusst nicht vorgesehen, damit bestehende Verknüpfungen erhalten bleiben. Bei geänderten Definitionen betroffene Unternehmenszuordnungen fachlich überprüfen.')
+    if loeschen and ident is not None:
+        ss['klass_loeschanfrage']=(klass_art,ident,dict(alt))
+    anfrage=ss.get('klass_loeschanfrage')
+    if anfrage is not None and anfrage[:2]!=(klass_art,ident):
+        ss.pop('klass_loeschanfrage',None); anfrage=None
+    if anfrage is not None:
+        try:
+            with connect() as c: bezuege=klassifikation_verwendungen(c,klass_art,ident)
+            if any(bezuege.values()):
+                st.warning('Dieser Eintrag wird noch verwendet und kann nicht gelöscht werden. Bitte zuerst die folgenden Verknüpfungen klären.')
+                for bezeichnung, verwendungen in bezuege.items():
+                    if verwendungen:
+                        st.write(f'**{bezeichnung} ({len(verwendungen)})**')
+                        st.dataframe(verwendungen,hide_index=True,use_container_width=True)
+                if st.button('Schließen',key=kp+'_close_delete'):
+                    ss.pop('klass_loeschanfrage',None); st.rerun()
+            else:
+                st.warning(f'„{alt["name"]}“ endgültig löschen? Vorher wird die Datenbank gesichert. Andere gespeicherte Datensätze bleiben unverändert. Auswahlen und Quellen zu diesem Wert in ungespeicherten Entwürfen werden entfernt.')
+                a,b=st.columns(2)
+                if a.button('Endgültig löschen',key=kp+'_confirm_delete',type='primary',use_container_width=True):
+                    sicherung=klassifikation_loeschen(klass_art,ident,DB,erwartet=anfrage[2])
+                    # Alte ungespeicherte Auswahlen und KI-Quellenvorschläge nicht wiederverwenden.
+                    ss['klass_entwurf_bereinigen']=(klass_art,ident)
+                    ss.pop('klass_loeschanfrage',None)
+                    ss['klass_version']=int(kv)+1
+                    ss['klass_meldung']=f'„{alt["name"]}“ gelöscht. Sicherung: {sicherung.name}'
+                    st.rerun()
+                if b.button('Abbrechen',key=kp+'_cancel_delete',use_container_width=True):
+                    ss.pop('klass_loeschanfrage',None); st.rerun()
+        except (ValueError,OSError,sqlite3.Error,RuntimeError) as e: st.error(str(e))
+    st.caption('Bei geänderten Definitionen betroffene Unternehmenszuordnungen fachlich überprüfen.')
 
 
 # Lokale Git-Veröffentlichung; Netzwerkzugriffe nur nach Knopfdruck.

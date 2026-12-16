@@ -98,7 +98,7 @@ def sql_aktualisierung():
             statements.append(f"UPDATE {t} SET definition={q(definition)} WHERE name={q(name)} AND (definition IS NULL OR trim(definition)='');")
     return '\n'.join(statements+['COMMIT;',''])
 
-# Bearbeitung über stabile IDs, keine Löschung und keine automatische Umklassifizierung.
+# Bearbeitung über stabile IDs, geschütztes Löschen und keine automatische Umklassifizierung.
 from database import CATALOG, number
 
 GROESSEN_GRENZEN={1:(0,9),2:(10,49),3:(50,249),4:(250,None)}
@@ -164,3 +164,81 @@ def klassifikation_speichern(c,art,ident,name,definition,hauptkategorie_id=None,
         return cur.lastrowid
     c.execute(f'UPDATE {t} SET '+','.join(k+'=?' for k in felder)+f' WHERE {pk}=?',(*felder.values(),ident))
     return ident
+
+
+# Nur feste, intern definierte Tabellen- und Spaltennamen verwenden.
+_ZUORDNUNGSTABELLEN = {
+    'rollen': 'unternehmen_lieferkettenrolle',
+    'hauptkategorien': 'unternehmen_hauptkategorie',
+    'unterkategorien': 'unternehmen_unterkategorie',
+    'groessen': 'unternehmen',
+}
+
+
+def klassifikation_verwendungen(c, art, ident):
+    """Alle direkten Fremdschlüsselbezüge, einschließlich allgemeiner Quellen."""
+    if art not in CATALOG: raise ValueError('Unbekannte Klassifikationsart.')
+    t, pk = CATALOG[art]
+    if not c.execute(f'SELECT 1 FROM {t} WHERE {pk}=?', (ident,)).fetchone():
+        raise ValueError('Klassifikation nicht mehr vorhanden.')
+    zuordnung = _ZUORDNUNGSTABELLEN[art]
+    unternehmen = [dict(r) for r in c.execute(
+        f'SELECT u.unternehmen_id,u.name FROM unternehmen u WHERE u.unternehmen_id IN '
+        f'(SELECT unternehmen_id FROM {zuordnung} WHERE {pk}=?) ORDER BY u.name,u.unternehmen_id', (ident,))]
+    quellen = [dict(r) for r in c.execute(
+        f'SELECT v.verknuepfung_id,q.quellen_id,q.titel,q.url,v.unternehmen_id '
+        f'FROM quellenverknuepfung v JOIN quelle q ON q.quellen_id=v.quellen_id '
+        f'WHERE v.{pk}=? ORDER BY v.verknuepfung_id', (ident,))]
+    kinder = [dict(r) for r in c.execute(
+        'SELECT unterkategorie_id,name FROM unterkategorie WHERE hauptkategorie_id=? ORDER BY name', (ident,))] if art=='hauptkategorien' else []
+    return {'Unternehmen': unternehmen, 'Quellenverknüpfungen': quellen, 'Unterkategorien': kinder}
+
+
+def klassifikation_loeschen(art, ident, path=DB, erwartet=None):
+    """Löscht nur unreferenzierte Stammdaten; Prüfung, Backup und Löschung atomar geschützt."""
+    from veroeffentlichung import sichere_datenbank
+    if art not in CATALOG: raise ValueError('Unbekannte Klassifikationsart.')
+    t, pk = CATALOG[art]
+    with connect(path) as c:
+        c.execute('BEGIN IMMEDIATE')
+        bezuege = klassifikation_verwendungen(c, art, ident)
+        if any(bezuege.values()):
+            raise ValueError('Löschen nicht möglich: '+', '.join(f'{len(v)} {k}' for k,v in bezuege.items() if v)+'. Zuerst die bestehenden Verknüpfungen klären.')
+        if erwartet is not None:
+            aktuell = dict(c.execute(f'SELECT * FROM {t} WHERE {pk}=?',(ident,)).fetchone())
+            if aktuell != erwartet:
+                raise ValueError('Der Eintrag wurde zwischenzeitlich geändert. Bitte erneut auswählen.')
+        # Die reservierte Schreibsperre verhindert Änderungen zwischen Prüfung,
+        # konsistenter Sicherung (separate Leseverbindung) und Löschen.
+        backup = sichere_datenbank(path)
+        c.execute(f'DELETE FROM {t} WHERE {pk}=?', (ident,))
+        if c.execute('PRAGMA foreign_key_check').fetchone():
+            raise ValueError('Ungültige Fremdschlüssel; Löschung rückgängig gemacht.')
+    return backup
+
+
+def entferne_entwurfsreferenzen(state, art, ident, widgets=False):
+    """Entfernt nur Bezüge auf den gelöschten Wert, nicht den übrigen Entwurf."""
+    informationsart, widgetfeld = {
+        'rollen': ('rolle','rollen'), 'hauptkategorien': ('hauptkategorie','hauptkategorien'),
+        'unterkategorien': ('unterkategorie','subs'), 'groessen': ('groesse','groesse'),
+    }[art]
+    for key in ('draft','pflege_draft'):
+        if key not in state: continue
+        d = dict(state[key])
+        if art=='groessen':
+            if d.get('groessen_id')==ident: d['groessen_id']=None
+        else: d[art]=[i for i in d.get(art,[]) if i!=ident]
+        for feld in ('quellen','quellenvorschlaege'):
+            d[feld]=[q for q in d.get(feld,[]) if not (q.get('informationsart')==informationsart and q.get('klassifikation_id')==ident)]
+        state[key]=d
+    if widgets:
+        import re
+        for key in list(state.keys()):
+            if not isinstance(key,str) or not key.startswith(('draft_','pflege_','review_')): continue
+            if re.fullmatch(r'(?:draft_\d+_|pflege_\d+_|review_\d+_\d+_)'+widgetfeld,key):
+                if art=='groessen':
+                    if state[key]==ident: state[key]=None
+                else: state[key]=[i for i in state[key] if i!=ident]
+            elif any(f'beleg_{informationsart}_{f}_None_{ident}_' in key for f in (CATALOG[art][1],None)):
+                del state[key]
