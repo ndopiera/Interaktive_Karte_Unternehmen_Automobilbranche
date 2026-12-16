@@ -14,7 +14,7 @@ class Klassifikationen(unittest.TestCase):
 
     def test_vollstaendig(self):
         with connect(self.path) as c:
-            for t,n in [('lieferkettenrolle',9),('hauptkategorie',10),('unterkategorie',17),('unternehmensgroesse',4)]:
+            for t,n in [('lieferkettenrolle',6),('hauptkategorie',10),('unterkategorie',17),('unternehmensgroesse',4)]:
                 self.assertEqual(c.execute(f"SELECT count(*) FROM {t} WHERE length(trim(definition))>0").fetchone()[0],n)
             self.assertEqual(c.execute("SELECT hauptkategorie_id FROM hauptkategorie WHERE name='Recycling'").fetchone()[0],10)
             self.assertEqual(c.execute('PRAGMA foreign_key_check').fetchall(),[])
@@ -36,7 +36,7 @@ class Klassifikationen(unittest.TestCase):
         with connect(self.path) as c:
             self.assertEqual(c.execute("SELECT hauptkategorie_id FROM hauptkategorie WHERE name='Recycling'").fetchone()[0],11)
             self.assertEqual(c.execute('SELECT definition FROM lieferkettenrolle WHERE rollen_id=2').fetchone()[0],'Eigene Definition')
-            self.assertEqual(c.execute('SELECT definition FROM lieferkettenrolle WHERE rollen_id=1').fetchone()[0],DEFINITIONEN['lieferkettenrolle']['Fahrzeughersteller'])
+            self.assertEqual(c.execute('SELECT definition FROM lieferkettenrolle WHERE rollen_id=1').fetchone()[0],DEFINITIONEN['lieferkettenrolle']['OEM'])
             self.assertEqual(vorher,{t:[tuple(r) for r in c.execute('SELECT * FROM '+t)] for t in tables})
         self.assertIsNone(aktualisiere_klassifikationen(self.path))
 

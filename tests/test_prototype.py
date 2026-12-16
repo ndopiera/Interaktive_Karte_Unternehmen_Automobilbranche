@@ -111,7 +111,7 @@ class Prototype(unittest.TestCase):
         with connect(self.path) as c:
             tables={r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             self.assertEqual(tables,{'unternehmen','standort','unternehmensgroesse','lieferkettenrolle','hauptkategorie','unterkategorie','unternehmen_lieferkettenrolle','unternehmen_hauptkategorie','unternehmen_unterkategorie','quelle','quellenverknuepfung'})
-            self.assertEqual(c.execute('SELECT name FROM lieferkettenrolle WHERE rollen_id=1').fetchone()[0],'Fahrzeughersteller')
+            self.assertEqual(c.execute('SELECT name FROM lieferkettenrolle WHERE rollen_id=1').fetchone()[0],'OEM')
             self.assertEqual(c.execute('SELECT count(*) FROM quelle').fetchone()[0], self.original_count('quelle'))
     def test_feldbezogene_quellen(self):
         d=self.demo();d['quellen'][0]['datenfeld']='webseite';d['quellen'][1]['datenfeld']='ort';d['quellen'][2]['datenfeld']='unterkategorie_id'

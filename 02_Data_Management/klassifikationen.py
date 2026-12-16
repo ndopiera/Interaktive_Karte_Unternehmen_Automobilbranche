@@ -9,13 +9,10 @@ from database import DB, connect, backup_ordner
 
 DEFINITIONEN = {
     'lieferkettenrolle': {
-        'Fahrzeughersteller': 'Unternehmen, das vollständige Fahrzeuge unter eigener Verantwortung entwickelt und/oder herstellt und als Fahrzeughersteller auftritt.',
-        'Zulieferer erster Stufe': 'Unternehmen, das Komponenten, Systeme oder produktbezogene Leistungen unmittelbar an einen Fahrzeughersteller liefert.',
-        'Zulieferer zweiter Stufe': 'Unternehmen, das Komponenten, Werkstoffe oder produktbezogene Leistungen an einen Zulieferer erster Stufe liefert.',
-        'Zulieferer dritter Stufe': 'Unternehmen, das Komponenten, Werkstoffe oder produktbezogene Leistungen an einen Zulieferer zweiter Stufe liefert.',
-        'Entwicklungsdienstleister': 'Unternehmen, das Entwicklungs-, Konstruktions-, Simulations-, Prüf- oder vergleichbare technische Dienstleistungen für die Automobilbranche erbringt.',
-        'Anlagen- und Maschinenlieferant': 'Unternehmen, das Maschinen, Anlagen oder Automatisierungslösungen für die Entwicklung oder Produktion von Fahrzeugen und Fahrzeugkomponenten liefert.',
-        'Indirekter Zulieferer': 'Unternehmen, das die automobile Wertschöpfung durch Lieferungen oder Leistungen mittelbar unterstützt, ohne dass eine konkrete Zulieferstufe eindeutig zugeordnet werden kann.',
+        'OEM': 'Fahrzeughersteller (Original Equipment Manufacturer): Unternehmen, das vollständige Fahrzeuge unter eigener Verantwortung entwickelt und/oder herstellt und als Fahrzeughersteller auftritt.',
+        'Tier 1': 'Direkte Zulieferer des Fahrzeugherstellers: Unternehmen, die Komponenten, Systeme oder produktbezogene Leistungen unmittelbar an einen OEM liefern.',
+        'Tier 2': 'Zulieferer von Tier-1-Unternehmen: Unternehmen, die Komponenten, Werkstoffe oder produktbezogene Leistungen an Tier-1-Zulieferer liefern.',
+        'Tier 3 bis Tier n': 'Weitere vorgelagerte Zulieferstufen: Zulieferer von Tier-2-Unternehmen und weiteren vorgelagerten Zulieferern.',
         'Nicht zutreffend': 'Akteur, für den eine Einordnung in die vorgesehenen Lieferkettenrollen sachlich nicht zutrifft, etwa eine unabhängige Forschungseinrichtung.',
         'Unbekannt': 'Eine Lieferkettenrolle könnte zutreffen, lässt sich auf Grundlage der verfügbaren Informationen jedoch nicht zuverlässig bestimmen.',
     },

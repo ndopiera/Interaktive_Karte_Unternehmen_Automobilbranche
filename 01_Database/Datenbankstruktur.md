@@ -5,7 +5,7 @@ Deutsche SQL-Bezeichner; ASCII-Umschreibung der Umlaute. Primär- und Fremdschl�
 | Tabelle | Spalten (Datentyp) | Datensätze im Lieferzustand |
 |---|---|---:|
 | `hauptkategorie` | `hauptkategorie_id` (INTEGER) PK, `name` (TEXT), `definition` (TEXT) | 10 |
-| `lieferkettenrolle` | `rollen_id` (INTEGER) PK, `name` (TEXT), `definition` (TEXT) | 9 |
+| `lieferkettenrolle` | `rollen_id` (INTEGER) PK, `name` (TEXT), `definition` (TEXT) | 6 |
 | `quelle` | `quellen_id` (INTEGER) PK, `url` (TEXT), `titel` (TEXT), `autor` (TEXT), `herausgeber` (TEXT), `veroeffentlicht_am` (TEXT), `abgerufen_am` (TEXT), `notizen` (TEXT) | 41 |
 | `quellenverknuepfung` | `verknuepfung_id` (INTEGER) PK, `quellen_id` (INTEGER), `informationsart` (TEXT), `unternehmen_id` (INTEGER), `standort_id` (INTEGER), `groessen_id` (INTEGER), `rollen_id` (INTEGER), `hauptkategorie_id` (INTEGER), `unterkategorie_id` (INTEGER), `belegnotiz` (TEXT), `datenfeld` (TEXT, optional) | 62 |
 | `standort` | `standort_id` (INTEGER) PK, `unternehmen_id` (INTEGER), `strasse_hausnummer` (TEXT), `adresszusatz` (TEXT), `postleitzahl` (TEXT), `ort` (TEXT), `bundesland_region` (TEXT), `laendercode` (TEXT), `breitengrad` (REAL), `laengengrad` (REAL), `beschaeftigtenzahl` (INTEGER) | 36 |
@@ -39,15 +39,14 @@ Die folgenden projektbezogenen Arbeitsdefinitionen dienen der Zuordnung in der U
 
 | ID | Bezeichnung | Definition |
 |---:|---|---|
-| 1 | Fahrzeughersteller | Unternehmen, das vollständige Fahrzeuge unter eigener Verantwortung entwickelt und/oder herstellt und als Fahrzeughersteller auftritt. |
-| 2 | Zulieferer erster Stufe | Unternehmen, das Komponenten, Systeme oder produktbezogene Leistungen unmittelbar an einen Fahrzeughersteller liefert. |
-| 3 | Zulieferer zweiter Stufe | Unternehmen, das Komponenten, Werkstoffe oder produktbezogene Leistungen an einen Zulieferer erster Stufe liefert. |
-| 4 | Zulieferer dritter Stufe | Unternehmen, das Komponenten, Werkstoffe oder produktbezogene Leistungen an einen Zulieferer zweiter Stufe liefert. |
-| 5 | Entwicklungsdienstleister | Unternehmen, das Entwicklungs-, Konstruktions-, Simulations-, Prüf- oder vergleichbare technische Dienstleistungen für die Automobilbranche erbringt. |
-| 6 | Anlagen- und Maschinenlieferant | Unternehmen, das Maschinen, Anlagen oder Automatisierungslösungen für die Entwicklung oder Produktion von Fahrzeugen und Fahrzeugkomponenten liefert. |
-| 7 | Indirekter Zulieferer | Unternehmen, das die automobile Wertschöpfung durch Lieferungen oder Leistungen mittelbar unterstützt, ohne dass eine konkrete Zulieferstufe eindeutig zugeordnet werden kann. |
+| 1 | OEM | Fahrzeughersteller (Original Equipment Manufacturer): Unternehmen, das vollständige Fahrzeuge unter eigener Verantwortung entwickelt und/oder herstellt und als Fahrzeughersteller auftritt. |
+| 2 | Tier 1 | Direkte Zulieferer des Fahrzeugherstellers: Unternehmen, die Komponenten, Systeme oder produktbezogene Leistungen unmittelbar an einen OEM liefern. |
+| 3 | Tier 2 | Zulieferer von Tier-1-Unternehmen: Unternehmen, die Komponenten, Werkstoffe oder produktbezogene Leistungen an Tier-1-Zulieferer liefern. |
+| 4 | Tier 3 bis Tier n | Weitere vorgelagerte Zulieferstufen: Zulieferer von Tier-2-Unternehmen und weiteren vorgelagerten Zulieferern. |
 | 8 | Nicht zutreffend | Akteur, für den eine Einordnung in die vorgesehenen Lieferkettenrollen sachlich nicht zutrifft, etwa eine unabhängige Forschungseinrichtung. |
 | 9 | Unbekannt | Eine Lieferkettenrolle könnte zutreffen, lässt sich auf Grundlage der verfügbaren Informationen jedoch nicht zuverlässig bestimmen. |
+
+Die Rollen beschreiben die Position in der Lieferkette; Entwicklungsleistungen und Maschinen-/Anlagenbau werden über Tätigkeitsbereiche erfasst. Bei der Migration entfallene Rollen werden nicht automatisch einer konkreten Tier-Stufe zugeordnet. Die Tabellenstruktur bleibt unverändert.
 
 ### Hauptkategorien
 

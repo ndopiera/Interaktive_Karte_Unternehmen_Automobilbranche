@@ -63,7 +63,7 @@ class Version17(unittest.TestCase):
             self.assertTrue(any(r['groessen_id']==extra and r['beschaeftigte_min']==1000 for r in payload['groessen']))
     def test_schutz_bei_ueberschneidung_und_duplikat(self):
         with connect(self.db) as c:
-            for args in [('groessen',None,'Überlappung','D',None,30,70),('rollen',None,'fahrzeughersteller','D'),('unterkategorien',None,'Test','D',999999)]:
+            for args in [('groessen',None,'Überlappung','D',None,30,70),('rollen',None,'oem','D'),('unterkategorien',None,'Test','D',999999)]:
                 with self.assertRaises(ValueError):klassifikation_speichern(c,*args)
             ident=c.execute('SELECT unterkategorie_id FROM unternehmen_unterkategorie LIMIT 1').fetchone()[0]
             row=c.execute('SELECT * FROM unterkategorie WHERE unterkategorie_id=?',(ident,)).fetchone()

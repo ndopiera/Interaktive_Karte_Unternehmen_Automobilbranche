@@ -1,6 +1,15 @@
 # Unternehmenskarte Automobilbranche – Unternehmensverwaltung
 
-Lokal ausführbare Unternehmensverwaltung, Version 18. Die unten aufgeführten älteren Versionsabschnitte dokumentieren die Entwicklung; bei Abweichungen gilt Version 18. Die Datenbank, SQL-Dateien, Datenbankzugriffe, Ausgabedateien, Verwaltungsoberfläche und KI-Abfrage wurden aufeinander abgestimmt.
+Lokal ausführbare Unternehmensverwaltung, Version 19. Die unten aufgeführten älteren Versionsabschnitte dokumentieren die Entwicklung; bei Abweichungen gilt Version 19. Die Datenbank, SQL-Dateien, Datenbankzugriffe, Ausgabedateien, Verwaltungsoberfläche und KI-Abfrage wurden aufeinander abgestimmt.
+
+## Version 19 – OEM und Tier-Lieferkettenrollen
+
+- Lieferkettenrollen im Lieferzustand: OEM, Tier 1, Tier 2, Tier 3 bis Tier n, Nicht zutreffend, Unbekannt. Entwicklungsdienstleister, Anlagen- und Maschinenlieferant und Indirekter Zulieferer entfallen als Rollen; die vorhandenen Tätigkeitsbereiche bleiben bestehen.
+- Beim ersten Start mit einer älteren deutschen Datenbank wird unter `01_Database/backups/` eine vollständige geprüfte Sicherung erstellt. Die alten OEM-/Tier-Bezeichnungen werden umbenannt; IDs bleiben dabei erhalten, sofern kein gleichnamiger Zieleintrag existiert. Existiert ein Zieleintrag bereits, werden Zuordnungen zusammengeführt. Individuelle andere Rollen bleiben erhalten.
+- Entfallene Rollen werden aus den Unternehmenszuordnungen entfernt. Wenn dadurch keine Rolle mehr vorhanden ist, wird Unbekannt verwendet; keine unbelegte Tier-Stufe wird abgeleitet. Bereits freigegebene Unternehmen mit entfallenen Zuordnungen werden zur erneuten Prüfung vorgemerkt. Andere Freigaben bleiben bei bloßer Umbenennung erhalten.
+- Unternehmensbezogene Quellenverknüpfungen zu entfallenen Rollen werden als allgemeine Unternehmensbelege mit Hinweis auf die frühere Rolle erhalten. Unternehmensunabhängige Links zu entfallenen Rollen werden entfernt, ihre Quellen bleiben erhalten; die ursprünglichen Links stehen im Backup. Alle übrigen Unternehmens-, Standort- und Klassifikationsdaten bleiben unverändert.
+- Die einmalige Migration wird über `PRAGMA user_version=19` vermerkt. Die Datenbankstruktur bleibt unverändert. Der vollständige SQL-Dump enthält die neue Klassifikation und den Migrationsstand. Die KI erhält die aktualisierten Rollen automatisch aus der Datenbank. Bei einer individuell bearbeiteten Systemanweisung oder fest konfigurierten uMap-Rollenfiltern ggf. alte Bezeichnungen anpassen.
+- Beim Update wie gewohnt die eigene Datenbank sowie lokale Einstellungen behalten; die Anwendung führt die Umstellung beim Start aus. Vor der ersten Veröffentlichung betroffene Datensätze prüfen.
 
 ## Version 18 – Klassifikationen löschen
 

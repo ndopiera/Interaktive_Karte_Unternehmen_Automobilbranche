@@ -8,6 +8,7 @@ def texteingabe(label, **kwargs):
 
 from database import DB, backup_ordner, connect, catalog, blank, sanitize_ai, save, load, set_status, quelle_bearbeiten, size_for, LOCATION_FIELDS, SOURCE_FIELDS, schema_erweitern, FELD_BEZEICHNUNGEN, ART_BEZEICHNUNGEN
 from klassifikationen import aktualisiere_klassifikationen, groessen_migration, klassifikation_speichern, klassifikation_verwendungen, klassifikation_loeschen, entferne_entwurfsreferenzen
+from rollen_migration import migriere_lieferkettenrollen
 from modell_einstellungen import STANDARD_MODELL, lade_standardmodell, speichere_standardmodell, modelloptionen
 from veroeffentlichung import sichere_datenbank
 from research import research_thki, thki_models, pruefe_verbindung, rechercheauftrag, lade_rechercheanweisung, speichere_rechercheanweisung, STANDARD_RECHERCHEANWEISUNG
@@ -25,6 +26,8 @@ try:
         if klass_sicherung: st.success(f"Klassifikationen ergänzt. Sicherung: {klass_sicherung.name}")
     groessen_sicherung=groessen_migration()
     if groessen_sicherung: st.success(f'Größenklassen aktualisiert. Sicherung: {groessen_sicherung.name}')
+    rollen_sicherung=migriere_lieferkettenrollen()
+    if rollen_sicherung: st.info(f"Lieferkettenrollen auf OEM/Tier umgestellt. Betroffene bisher freigegebene Unternehmen mit entfallenen Rollen bitte erneut prüfen. Sicherung: {rollen_sicherung.name}")
     with connect() as c:
         cat=catalog(c)
         companies=[dict(r) for r in c.execute('SELECT unternehmen_id,name,freigabestatus FROM unternehmen ORDER BY name')]
