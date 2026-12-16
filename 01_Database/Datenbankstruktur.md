@@ -14,7 +14,11 @@ Deutsche SQL-Bezeichner; ASCII-Umschreibung der Umlaute. Primär- und Fremdschl�
 | `unternehmen_hauptkategorie` | `unternehmen_id` (INTEGER) PK, `hauptkategorie_id` (INTEGER) PK | 64 |
 | `unternehmen_lieferkettenrolle` | `unternehmen_id` (INTEGER) PK, `rollen_id` (INTEGER) PK | 35 |
 | `unternehmen_unterkategorie` | `unternehmen_id` (INTEGER) PK, `unterkategorie_id` (INTEGER) PK | 50 |
-| `unternehmensgroesse` | `groessen_id` (INTEGER) PK, `name` (TEXT), `definition` (TEXT) | 4 |
+| `unternehmensgroesse` | `groessen_id` (INTEGER) PK, `name` (TEXT), `definition` (TEXT), `beschaeftigte_min` (INTEGER, optional), `beschaeftigte_max` (INTEGER, optional) | 4 |
+
+## Bearbeitbare Größenklassen (ab Version 17)
+
+`beschaeftigte_min` und `beschaeftigte_max` sind inklusive Grenzen. `beschaeftigte_max=NULL` bei gesetztem Minimum bedeutet unbegrenzt; beide NULL bedeuten keine automatische Zuordnung. Die Anwendung verhindert überlappende Bereiche und widersprüchliche Änderungen an vorhandenen Unternehmenszuordnungen. Beim Update werden die ursprünglichen vier Intervalle nach einer lokalen Datensicherung einmalig übernommen. Alle Stammdaten sind über Systemverwaltung → Klassifikationen ergänzbar und bearbeitbar; IDs, Belege und Freigabestatus bleiben erhalten. Die Tabellenzahl bleibt unverändert. Das ER-Diagramm muss um beide Spalten ergänzt werden.
 
 ## Feldbezogene Quellenverknüpfungen
 

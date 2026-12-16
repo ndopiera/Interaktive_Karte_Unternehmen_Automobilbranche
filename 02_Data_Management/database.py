@@ -64,8 +64,13 @@ def ids(cat,key):
     return {r[CATALOG[key][1]] for r in cat[key]}
 
 
-def size_for(n):
-    return None if n is None else 1 if n<10 else 2 if n<50 else 3 if n<250 else 4
+def size_for(n,cat=None):
+    if n is None: return None
+    if cat is None or not any('beschaeftigte_min' in r for r in cat['groessen']):
+        return 1 if n<10 else 2 if n<50 else 3 if n<250 else 4
+    treffer=[r['groessen_id'] for r in cat['groessen'] if r.get('beschaeftigte_min') is not None and r['beschaeftigte_min']<=n and (r.get('beschaeftigte_max') is None or n<=r['beschaeftigte_max'])]
+    if len(treffer)>1: raise ValueError('Überlappende Größenklassen. Klassifikationen prüfen.')
+    return treffer[0] if treffer else None
 
 
 def clean_text(v):
@@ -95,8 +100,9 @@ def normalize(d, cat):
     out['groessen_id']=number(d.get('groessen_id'),'Größenklasse',True)
     if out['groessen_id'] is not None and out['groessen_id'] not in ids(cat,'groessen'): raise ValueError('Unbekannte Größenklasse.')
     if out['beschaeftigtenzahl'] is not None:
-        expected=size_for(out['beschaeftigtenzahl'])
-        if out['groessen_id'] not in (None,expected): raise ValueError('Größenklasse widerspricht der Beschäftigtenzahl.')
+        expected=size_for(out['beschaeftigtenzahl'],cat)
+        if expected is not None and out['groessen_id'] not in (None,expected): raise ValueError('Größenklasse widerspricht der Beschäftigtenzahl.')
+        if expected is None and out['groessen_id'] is not None and any(r['groessen_id']==out['groessen_id'] and r.get('beschaeftigte_min') is not None for r in cat['groessen']): raise ValueError('Größenklasse widerspricht der Beschäftigtenzahl.')
         if expected in ids(cat,'groessen'): out['groessen_id']=expected
     for key in ['rollen','hauptkategorien','unterkategorien']:
         vals=list(dict.fromkeys(d.get(key,[])))
@@ -154,7 +160,7 @@ def sanitize_ai(d, cat):
     except ValueError:
         result['beschaeftigtenzahl']=None;warnings.append('Ungültige Beschäftigtenzahl entfernt.')
     if result['beschaeftigtenzahl'] is not None:
-        expected=size_for(result['beschaeftigtenzahl'])
+        expected=size_for(result['beschaeftigtenzahl'],cat)
         if result['groessen_id'] not in (None,expected): warnings.append('Größenklasse aus Beschäftigtenzahl neu abgeleitet.')
         result['groessen_id']=expected
     elif result.get('groessen_id') not in ids(cat,'groessen'):

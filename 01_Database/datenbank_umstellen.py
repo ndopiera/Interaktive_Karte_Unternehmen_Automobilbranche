@@ -14,6 +14,10 @@ def migrieren(alt,neu):
     if not alt.is_file(): raise ValueError('Alte Datenbank nicht gefunden.')
     if neu.exists(): raise ValueError('Zieldatei existiert bereits. Anderen Dateinamen wählen.')
     schema=Path(__file__).with_name('schema.sql').read_text(encoding='utf-8')
+    # Legacy-Import erhält das alte Größen-Schema, damit der reguläre Start die
+    # Definitionen und Beschäftigtengrenzen samt Sicherung einmalig ergänzt.
+    import re
+    schema=re.sub(r'CREATE TABLE unternehmensgroesse\([^\n]*\);', 'CREATE TABLE unternehmensgroesse(groessen_id INTEGER PRIMARY KEY,name TEXT NOT NULL UNIQUE,definition TEXT);', schema,count=1)
     tabellen,trigger=schema.split('CREATE TRIGGER',1)
     neu.parent.mkdir(parents=True,exist_ok=True)
     try:

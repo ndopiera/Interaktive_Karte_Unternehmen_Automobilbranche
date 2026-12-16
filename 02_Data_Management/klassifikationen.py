@@ -97,3 +97,70 @@ def sql_aktualisierung():
         for name,definition in werte.items():
             statements.append(f"UPDATE {t} SET definition={q(definition)} WHERE name={q(name)} AND (definition IS NULL OR trim(definition)='');")
     return '\n'.join(statements+['COMMIT;',''])
+
+# Bearbeitung über stabile IDs, keine Löschung und keine automatische Umklassifizierung.
+from database import CATALOG, number
+
+GROESSEN_GRENZEN={1:(0,9),2:(10,49),3:(50,249),4:(250,None)}
+GROESSEN_SPALTEN=('beschaeftigte_min','beschaeftigte_max')
+
+
+def groessen_migration(path=DB):
+    """Einmalig die bisher fest programmierten Grenzen in SQLite übernehmen."""
+    with connect(path) as c:
+        cols={r[1] for r in c.execute('PRAGMA table_info(unternehmensgroesse)')}
+        if set(GROESSEN_SPALTEN)<=cols: return None
+        if set(GROESSEN_SPALTEN)&cols: raise ValueError('Unvollständige Größenmigration.')
+    from veroeffentlichung import sichere_datenbank
+    backup=sichere_datenbank(path)
+    with connect(path) as c:
+        c.execute('BEGIN IMMEDIATE')
+        cols={r[1] for r in c.execute('PRAGMA table_info(unternehmensgroesse)')}
+        if set(GROESSEN_SPALTEN)<=cols: return None
+        c.execute('ALTER TABLE unternehmensgroesse ADD COLUMN beschaeftigte_min INTEGER CHECK(beschaeftigte_min>=0)')
+        c.execute('ALTER TABLE unternehmensgroesse ADD COLUMN beschaeftigte_max INTEGER CHECK(beschaeftigte_max IS NULL OR (beschaeftigte_min IS NOT NULL AND beschaeftigte_max>=beschaeftigte_min))')
+        c.executemany('UPDATE unternehmensgroesse SET beschaeftigte_min=?,beschaeftigte_max=? WHERE groessen_id=?',[(a,b,i) for i,(a,b) in GROESSEN_GRENZEN.items()])
+    return backup
+
+
+def klassifikation_speichern(c,art,ident,name,definition,hauptkategorie_id=None,minimum=None,maximum=None):
+    """Legt eine Klassifikation an oder ändert sie, ohne Zuordnungen zu verlieren."""
+    if art not in CATALOG: raise ValueError('Unbekannte Klassifikationsart.')
+    t,pk=CATALOG[art]
+    name=name.strip(); definition=definition.strip()
+    if not name or not definition: raise ValueError('Bezeichnung und Definition sind erforderlich.')
+    if not c.in_transaction: c.execute('BEGIN IMMEDIATE')
+    alt=c.execute(f'SELECT * FROM {t} WHERE {pk}=?',(ident,)).fetchone() if ident is not None else None
+    if ident is not None and alt is None: raise ValueError('Klassifikation nicht mehr vorhanden.')
+    felder={'name':name,'definition':definition}
+    if art=='unterkategorien':
+        if not c.execute('SELECT 1 FROM hauptkategorie WHERE hauptkategorie_id=?',(hauptkategorie_id,)).fetchone():
+            raise ValueError('Hauptkategorie auswählen.')
+        if alt and alt['hauptkategorie_id']!=hauptkategorie_id and (c.execute('SELECT 1 FROM unternehmen_unterkategorie WHERE unterkategorie_id=?',(ident,)).fetchone() or c.execute('SELECT 1 FROM quellenverknuepfung WHERE unterkategorie_id=?',(ident,)).fetchone()):
+            raise ValueError('Verwendete Unterkategorie kann nicht verschoben werden. Bestehende Zuordnungen und Belege zuerst klären.')
+        felder['hauptkategorie_id']=hauptkategorie_id
+    if art=='groessen':
+        lo=number(minimum,'Mindestbeschäftigte',True); hi=number(maximum,'Höchstbeschäftigte',True)
+        if lo is None and hi is not None or lo is not None and hi is not None and hi<lo:
+            raise ValueError('Ungültiger Beschäftigtenbereich.')
+        if lo is not None:
+            for r in c.execute('SELECT * FROM unternehmensgroesse'):
+                if r['groessen_id']==ident or r['beschaeftigte_min'] is None: continue
+                if (hi is None or r['beschaeftigte_min']<=hi) and (r['beschaeftigte_max'] is None or lo<=r['beschaeftigte_max']):
+                    raise ValueError('Beschäftigtenbereich überschneidet sich mit '+r['name']+'.')
+        # Keine stillen Änderungen von bestehenden Größen-Zuordnungen.
+        if alt and (lo,hi)!=(alt['beschaeftigte_min'],alt['beschaeftigte_max']):
+            if lo is not None and c.execute('SELECT 1 FROM unternehmen WHERE groessen_id=? AND beschaeftigtenzahl IS NOT NULL AND (beschaeftigtenzahl<? OR (? IS NOT NULL AND beschaeftigtenzahl>?))',(ident,lo,hi,hi)).fetchone():
+                raise ValueError('Bestehende Unternehmen liegen außerhalb des neuen Bereichs. Zuerst deren Größen-Zuordnung klären.')
+        if (not alt or (lo,hi)!=(alt['beschaeftigte_min'],alt['beschaeftigte_max'])) and lo is not None and c.execute('SELECT 1 FROM unternehmen WHERE groessen_id IS NOT NULL AND groessen_id IS NOT ? AND beschaeftigtenzahl>=? AND (? IS NULL OR beschaeftigtenzahl<=?)',(ident,lo,hi,hi)).fetchone():
+            raise ValueError('Der Bereich würde bestehenden Unternehmen eine andere Größenklasse zuweisen. Zuordnungen zuerst klären.')
+        felder.update(beschaeftigte_min=lo,beschaeftigte_max=hi)
+    # Gleiche Bezeichnung innerhalb der gleichen Ebene vermeiden, auch ohne Beachtung der Großschreibung.
+    for r in c.execute(f'SELECT * FROM {t}'):
+        if r[pk]!=ident and r['name'].strip().casefold()==name.casefold() and (art!='unterkategorien' or r['hauptkategorie_id']==hauptkategorie_id):
+            raise ValueError('Diese Bezeichnung existiert bereits.')
+    if ident is None:
+        cur=c.execute(f'INSERT INTO {t} ({",".join(felder)}) VALUES ({",".join("?" for _ in felder)})',tuple(felder.values()))
+        return cur.lastrowid
+    c.execute(f'UPDATE {t} SET '+','.join(k+'=?' for k in felder)+f' WHERE {pk}=?',(*felder.values(),ident))
+    return ident

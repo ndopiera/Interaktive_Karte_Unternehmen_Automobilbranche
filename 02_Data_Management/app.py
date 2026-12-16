@@ -7,7 +7,9 @@ def texteingabe(label, **kwargs):
     return st.text_input(label, autocomplete="off", **kwargs)
 
 from database import DB, backup_ordner, connect, catalog, blank, sanitize_ai, save, load, set_status, quelle_bearbeiten, size_for, LOCATION_FIELDS, SOURCE_FIELDS, schema_erweitern, FELD_BEZEICHNUNGEN, ART_BEZEICHNUNGEN
-from klassifikationen import aktualisiere_klassifikationen
+from klassifikationen import aktualisiere_klassifikationen, groessen_migration, klassifikation_speichern
+from modell_einstellungen import STANDARD_MODELL, lade_standardmodell, speichere_standardmodell, modelloptionen
+from veroeffentlichung import sichere_datenbank
 from research import research_thki, thki_models, pruefe_verbindung, rechercheauftrag, lade_rechercheanweisung, speichere_rechercheanweisung, STANDARD_RECHERCHEANWEISUNG
 
 st.set_page_config(page_title='Unternehmensverwaltung',page_icon='🚗',layout='wide')
@@ -16,8 +18,13 @@ st.caption('KI-gestützte Datenerfassung und menschliche Freigabe')
 try:
     sicherung=schema_erweitern()
     if sicherung: st.success(f'Datenbank aktualisiert. Sicherung: {sicherung.name}')
-    klass_sicherung=aktualisiere_klassifikationen()
-    if klass_sicherung: st.success(f"Klassifikationen ergänzt. Sicherung: {klass_sicherung.name}")
+    with connect() as c:
+        alte_klassifikation='beschaeftigte_min' not in {r[1] for r in c.execute('PRAGMA table_info(unternehmensgroesse)')}
+    if alte_klassifikation:
+        klass_sicherung=aktualisiere_klassifikationen()
+        if klass_sicherung: st.success(f"Klassifikationen ergänzt. Sicherung: {klass_sicherung.name}")
+    groessen_sicherung=groessen_migration()
+    if groessen_sicherung: st.success(f'Größenklassen aktualisiert. Sicherung: {groessen_sicherung.name}')
     with connect() as c:
         cat=catalog(c)
         companies=[dict(r) for r in c.execute('SELECT unternehmen_id,name,freigabestatus FROM unternehmen ORDER BY name')]
@@ -55,28 +62,26 @@ with ki:
     api_key=st.text_input('THKI-API-Schlüssel',type='password',autocomplete='new-password',key=tp+'_token',help='Leer lassen, um einen bereits aktiven Schlüssel beizubehalten.')
     dauerhaft=st.checkbox('THKI-Schlüssel im Windows-Anmeldeinformationsspeicher speichern',value=thki['dauerhaft'] or (not key and os.name=='nt'),disabled=os.name!='nt',key=tp+'_dauerhaft')
     st.caption('Ohne Häkchen nur für diese Sitzung. Keine Speicherung in Git, SQLite oder Klartextdateien.')
-    if st.button('THKI-Schlüssel speichern',type='primary',key=tp+'_save'):
+    speichern_col, loeschen_col=st.columns(2)
+    if speichern_col.button('Schlüssel speichern',type='primary',key=tp+'_save',use_container_width=True,disabled=not (api_key.strip() or key)):
         try:
             neu=thki_auth.aktualisiere_token(thki,api_key,dauerhaft)
             if neu['token']!=key:
                 st.session_state.pop('thki_model_list',None)
-                st.session_state.pop('thki_selection',None)
             st.session_state.thki_auth=neu
             st.session_state.thki_auth_version=tv+1
             st.session_state.thki_auth_meldung='THKI-Schlüssel gespeichert.'
             st.rerun()
         except (RuntimeError,ValueError) as e: st.error(str(e))
-    if key and st.checkbox('Aktiven Schlüssel und gespeicherte Kopie entfernen',key=tp+'_delete_confirm'):
-        if st.button('THKI-Schlüssel entfernen',key=tp+'_delete'):
-            try:
-                thki_auth.loesche_token()
-                st.session_state.thki_auth={'token':'','dauerhaft':False,'quelle':''}
-                st.session_state.pop('thki_model_list',None)
-                st.session_state.pop('thki_selection',None)
-                st.session_state.thki_auth_version=tv+1
-                st.session_state.thki_auth_meldung='THKI-Schlüssel entfernt. Eine extern gesetzte THKI_API_KEY-Variable bleibt unverändert.'
-                st.rerun()
-            except RuntimeError as e: st.error(str(e))
+    if loeschen_col.button('Schlüssel löschen',key=tp+'_delete',use_container_width=True,disabled=not key):
+        try:
+            thki_auth.loesche_token()
+            st.session_state.thki_auth={'token':'','dauerhaft':False,'quelle':''}
+            st.session_state.pop('thki_model_list',None)
+            st.session_state.thki_auth_version=tv+1
+            st.session_state.thki_auth_meldung='THKI-Schlüssel entfernt. Eine extern gesetzte THKI_API_KEY-Variable bleibt unverändert.'
+            st.rerun()
+        except RuntimeError as e: st.error(str(e))
     st.link_button('THKI-API-Schlüssel erstellen','https://chat.kiconnect.nrw/app')
     st.caption('Im THKI-Chat auf Profil → API-Schlüsselverwaltung klicken. API-Berechtigung und Nutzungsgrenzen beachten.')
     if st.button('THKI-Verbindung testen / Modelle abrufen',disabled=not key):
@@ -86,14 +91,32 @@ with ki:
             st.success('API erreichbar. Modellliste abgerufen.')
         except (RuntimeError,ValueError) as e:
             st.session_state.pop('thki_model_list',None);st.error(str(e))
+    try:
+        standardmodell=lade_standardmodell()
+    except (OSError,ValueError) as e:
+        st.error(f'Standardmodell nicht lesbar: {e}'); standardmodell=STANDARD_MODELL
     models=st.session_state.get('thki_model_list',[])
-    if models:
-        chosen=st.selectbox('Verfügbares Modell',models,key='thki_selection')
-    else: chosen=''
+    aktuelle_auswahl=st.session_state.setdefault('thki_aktive_auswahl',standardmodell)
+    optionen=modelloptionen(standardmodell,models,aktuelle_auswahl)
+    if st.session_state.pop('thki_sync_selection',False):
+        st.session_state['thki_selection']=aktuelle_auswahl
+    def modell_gewaehlt():
+        st.session_state.thki_aktive_auswahl=st.session_state.thki_selection
+    chosen=st.selectbox('Verfügbares Modell',optionen,index=optionen.index(aktuelle_auswahl),key='thki_selection',on_change=modell_gewaehlt)
     modell_ueberschreiben=st.checkbox('Modellauswahl manuell überschreiben',key='thki_model_override',value=False)
     model=chosen
     if modell_ueberschreiben:
-        model=texteingabe('Modell-Anzeigename',value='',key='thki_model',help='Exakte Modell-ID der THKI API. Solange das Feld leer ist, wird das ausgewählte Modell verwendet.').strip() or chosen
+        model=texteingabe('Modell-ID',value='',key='thki_model',help='Exakte Modell-ID der THKI API. Solange das Feld leer ist, wird das ausgewählte Modell verwendet.').strip() or chosen
+    st.caption(f'Gespeichertes Standardmodell: {standardmodell}. Aktives Modell: {model}.')
+    if models and model not in models:
+        st.warning('Aktives Modell ist nicht in der abgerufenen Modellliste. Es wird nicht automatisch gewechselt. Bitte Modell-ID und Berechtigung prüfen.')
+    if st.button('Als Standardmodell speichern',key='thki_standard_save',disabled=not model or model==standardmodell):
+        try:
+            speichere_standardmodell(model)
+            st.session_state.thki_aktive_auswahl=model
+            st.session_state.thki_sync_selection=True
+            st.rerun()
+        except (OSError,ValueError) as e: st.error(str(e))
     st.caption('KI-Wissensabfrage ohne Websuche; freiwillige ungeprüfte Quellenvorschläge. Für kürzere Antwortzeiten ein kleines, nicht auf langes Schlussfolgern ausgelegtes Chatmodell wählen.')
     wartezeit=st.selectbox('Zeitlimit je Netzwerkoperation (Sekunden)',[30,60,90,120],index=1,help='Keine automatischen Wiederholungen. Bei langsamen Modellen kann ein längeres Zeitlimit erforderlich sein.')
     if st.button('Kurze KI-Testanfrage',disabled=not (key and model)):
@@ -111,6 +134,8 @@ with ki:
         aktive_anweisung=lade_rechercheanweisung()
     except OSError as e:
         st.error(f'Rechercheanweisung nicht lesbar: {e}'); aktive_anweisung=STANDARD_RECHERCHEANWEISUNG
+    if '0–9/10–49/50–249/ab 250' in aktive_anweisung:
+        st.info('Die gespeicherte Anweisung enthält die früheren festen Größenklassen. Bei geänderten Grenzen bitte diesen Satz an den aktuellen Klassifikationskatalog anpassen. Die lokale Zuordnung nutzt bereits die Datenbankgrenzen.')
     with st.form('rechercheanweisung_form'):
         bearbeiteter_text=st.text_area('Vollständige aktive Systemanweisung',value=aktive_anweisung,height=540,max_chars=20000,key='rechercheanweisung_text')
         if st.form_submit_button('Systemanweisung speichern',type='primary'):
@@ -231,7 +256,7 @@ def unternehmensformular(initial,prefix,cid=None,mode="manual",lesemodus=False,p
         quellenauswahl('groesse','groessen_id',klassifikation=groesse)
         for g in dict.fromkeys(q.get('klassifikation_id') for q in initial['quellen'] if q.get('informationsart')=='groesse' and q.get('datenfeld') is None):
             if g is None or g==groesse: quellenauswahl('groesse',klassifikation=g,titel='Bisherige Nachweise zur Größe')
-    st.caption('Größenklasse nach Beschäftigtenzahl: 0–9 / 10–49 / 50–249 / ab 250. Unbekannte Werte leer lassen.')
+    st.caption('Automatische Größenklasse anhand der Beschäftigtengrenzen unter Systemverwaltung → Klassifikationen. Unbekannte Werte leer lassen.')
 
     st.divider()
     st.subheader('Klassifikation')
@@ -360,7 +385,8 @@ with eingabe:
         if y.button('Abbrechen'):
             ss['reset_requested']=False;st.rerun()
     search_name=texteingabe('Name des zu recherchierenden Unternehmens',placeholder='z. B. DEUTZ AG',key='research_name')
-    if not (key and model): st.caption('Bitte zuerst den API-Schlüssel und das Modell unter Systemverwaltung → KI einrichten.')
+    st.caption(f'KI-Modell: {model}')
+    if not (key and model): st.caption('Bitte zuerst den API-Schlüssel unter Systemverwaltung → KI einrichten.')
     st.caption('Die KI-Befüllung ersetzt die aktuellen Formularangaben. Bitte vor einer neuen Abfrage benötigte Änderungen speichern.')
     if st.button('Mit KI ausfüllen',type='primary',disabled=not (search_name.strip() and key and model)):
         start=time.monotonic()
@@ -521,15 +547,45 @@ with uebersicht:
 
 with klassifikationen:
     st.subheader('Klassifikationen und Definitionen')
-    st.caption('Projektbezogene Arbeitsdefinitionen zur einheitlichen Zuordnung von Unternehmen. Die KI erhält diese Definitionen bei jeder Abfrage.')
-    for k,titel,idcol in [('rollen','Lieferkettenrollen','rollen_id'),('hauptkategorien','Hauptkategorien','hauptkategorie_id'),('unterkategorien','Unterkategorien','unterkategorie_id'),('groessen','Unternehmensgrößen','groessen_id')]:
-        with st.expander(f'{titel} ({len(cat[k])})'):
-            rows=[{'ID':r[idcol],**({'Hauptkategorie':labels['hauptkategorien'].get(r['hauptkategorie_id'],'')} if k=='unterkategorien' else {}),'Bezeichnung':r['name'],'Definition':r.get('definition') or 'Noch nicht definiert'} for r in cat[k]]
-            st.dataframe(rows,hide_index=True,use_container_width=True,column_config={'Definition':st.column_config.TextColumn('Definition',width='large')})
-            for r in rows:
-                st.markdown('**'+r['Bezeichnung']+'**')
-                st.write(r['Definition'])
-    st.caption('Größenklassen beruhen ausschließlich auf der Beschäftigtenzahl und stellen keine vollständige KMU-Einstufung dar.')
+    st.caption('Stammdaten ergänzen und bearbeiten. Bestehende IDs, Unternehmenszuordnungen, Quellen und Freigabestatus bleiben erhalten. Die KI erhält den aktuellen Katalog.')
+    if ss.get('klass_meldung'): st.success(ss.pop('klass_meldung'))
+    typen={'rollen':('Lieferkettenrollen','rollen_id'),'hauptkategorien':('Hauptkategorien','hauptkategorie_id'),'unterkategorien':('Unterkategorien','unterkategorie_id'),'groessen':('Unternehmensgrößen','groessen_id')}
+    klass_art=st.selectbox('Klassifikationsart',list(typen),format_func=lambda x:typen[x][0],key='klass_art')
+    titel,idcol=typen[klass_art]
+    eintraege={r[idcol]:r for r in cat[klass_art]}
+    def klass_label(i):
+        if i is None: return 'Neuen Eintrag anlegen'
+        r=eintraege[i]
+        return (labels['hauptkategorien'].get(r['hauptkategorie_id'],'')+' / ' if klass_art=='unterkategorien' else '')+r['name']
+    rows=[{'ID':r[idcol],**({'Hauptkategorie':labels['hauptkategorien'].get(r['hauptkategorie_id'],'')} if klass_art=='unterkategorien' else {}),'Bezeichnung':r['name'],'Definition':r.get('definition'),**({'Beschäftigte ab':r.get('beschaeftigte_min'),'Beschäftigte bis':r.get('beschaeftigte_max')} if klass_art=='groessen' else {})} for r in eintraege.values()]
+    if rows: st.dataframe(rows,hide_index=True,use_container_width=True,column_config={'Definition':st.column_config.TextColumn('Definition',width='large')})
+    else: st.info('Noch keine Einträge vorhanden.')
+    ident=st.selectbox('Eintrag bearbeiten oder ergänzen',[None]+list(eintraege),format_func=klass_label,key='klass_eintrag_'+klass_art)
+    alt=eintraege.get(ident,{})
+    kv=str(ss.get('klass_version',0)); kp=f'klass_{klass_art}_{ident}_{kv}'
+    with st.form(kp):
+        name=texteingabe('Bezeichnung *',value=alt.get('name',''),key=kp+'_name')
+        definition=st.text_area('Definition *',value=alt.get('definition') or '',height=125,key=kp+'_def')
+        parent=None; minimum=None; maximum=None
+        if klass_art=='unterkategorien':
+            opts=list(labels['hauptkategorien'])
+            parent=st.selectbox('Zugehörige Hauptkategorie *',opts,index=opts.index(alt['hauptkategorie_id']) if alt.get('hauptkategorie_id') in opts else None,format_func=labels['hauptkategorien'].get,key=kp+'_parent')
+            st.caption('Bereits verwendete Unterkategorien können nicht verschoben werden, solange Zuordnungen oder Quellen bestehen.')
+        if klass_art=='groessen':
+            c1,c2=st.columns(2)
+            with c1: minimum=texteingabe('Beschäftigte ab (einschließlich)',value=str(alt['beschaeftigte_min']) if alt.get('beschaeftigte_min') is not None else '',key=kp+'_min')
+            with c2: maximum=texteingabe('Beschäftigte bis (einschließlich)',value=str(alt['beschaeftigte_max']) if alt.get('beschaeftigte_max') is not None else '',key=kp+'_max')
+            st.caption('Leere Obergrenze = unbegrenzt. Beide leer = nur manuelle Auswahl bei unbekannter oder nicht abgedeckter Beschäftigtenzahl. Bereiche dürfen sich nicht überschneiden; bestehende Unternehmenszuordnungen werden nicht automatisch verändert.')
+        if st.form_submit_button('Klassifikation speichern',type='primary'):
+            try:
+                # Vor Änderung sichern; bei Validierungsfehler bleibt die DB unverändert.
+                sicherung=sichere_datenbank(DB)
+                with connect() as c: neu_id=klassifikation_speichern(c,klass_art,ident,name,definition,parent,minimum,maximum)
+                ss['klass_version']=int(kv)+1
+                ss['klass_meldung']=f'Klassifikation gespeichert (ID {neu_id}). Sicherung: {sicherung.name}'
+                st.rerun()
+            except (ValueError,OSError,sqlite3.Error,RuntimeError) as e: st.error(str(e))
+    st.caption('Löschen ist bewusst nicht vorgesehen, damit bestehende Verknüpfungen erhalten bleiben. Bei geänderten Definitionen betroffene Unternehmenszuordnungen fachlich überprüfen.')
 
 
 # Lokale Git-Veröffentlichung; Netzwerkzugriffe nur nach Knopfdruck.
@@ -573,7 +629,8 @@ with github:
         st.caption('Ohne Häkchen bleibt der Token nur für diese Streamlit-Sitzung aktiv. Kein Schlüssel wird in Git, Datenbank oder Konfigurationsdateien geschrieben.')
         st.link_button('GitHub-Token erstellen','https://github.com/settings/personal-access-tokens/new')
         st.caption('Fine-grained Token: Zugriff nur auf dieses Repository; Contents: Read and write. Actions-Berechtigung ist für den Push-Auslöser nicht erforderlich.')
-        if st.button('GitHub-Token speichern',type='primary',key=prefix+'_save',disabled=not (token_ziel_ok and (eingetragener_token.strip() or auth['token']))):
+        speichern_col, loeschen_col=st.columns(2)
+        if speichern_col.button('Token speichern',type='primary',key=prefix+'_save',use_container_width=True,disabled=not (token_ziel_ok and (eingetragener_token.strip() or auth['token']))):
             try:
                 token=pruefe_token(eingetragener_token or auth['token'])
                 LokalesGit(token=token,token_repository=repo)._token_ziel()
@@ -584,15 +641,14 @@ with github:
                 ss['github_auth_meldung']='GitHub-Token gespeichert.'
                 st.rerun()
             except (RuntimeError, ValueError, OSError) as e: st.error(str(e))
-        if auth['token'] and st.checkbox('Aktiven GitHub-Token und gespeicherte Kopie entfernen',key=prefix+'_delete_confirm'):
-            if st.button('GitHub-Token entfernen',key=prefix+'_delete'):
-                try:
-                    loesche_token(repo)
-                    gespeicherte[repo_key]={'token':'','dauerhaft':False}
-                    ss['github_auth_version']=version+1
-                    ss['github_auth_meldung']='GitHub-Token entfernt.'
-                    st.rerun()
-                except RuntimeError as e: st.error(str(e))
+        if loeschen_col.button('Token löschen',key=prefix+'_delete',use_container_width=True,disabled=not auth['token']):
+            try:
+                loesche_token(repo)
+                gespeicherte[repo_key]={'token':'','dauerhaft':False}
+                ss['github_auth_version']=version+1
+                ss['github_auth_meldung']='GitHub-Token entfernt.'
+                st.rerun()
+            except RuntimeError as e: st.error(str(e))
         if ss.get('github_auth_meldung'): st.success(ss.pop('github_auth_meldung'))
         git=LokalesGit(token=auth['token'],token_repository=repo)
         if st.button('Verbindung überprüfen (Push-Trockenlauf)',key='github_connection_test',disabled=not (token_ziel_ok and auth['token'])):
@@ -604,86 +660,68 @@ with github:
 
 git_auth_bereit=bool(token_ziel_ok and auth['token'])
 with veroeffentlichung:
-    st.subheader('Veröffentlichung der Unternehmenskarte')
-    st.caption('Der Export enthält ausschließlich freigegebene Unternehmen mit gültigen Standortkoordinaten. Nicht gespeicherte Eingaben bleiben unberücksichtigt.')
-    links, rechts = st.columns(2)
-    links.metric('Freigegebene Unternehmen', counts['freigegeben'])
-    rechts.metric('Nicht freigegebene Unternehmen', len(companies)-counts['freigegeben'])
-    st.divider()
-    st.subheader('Lokales Git-Repository')
+    st.subheader('Unternehmenskarte veröffentlichen')
+    st.caption('Nur freigegebene Standorte mit gültigen Koordinaten erscheinen auf der Karte. Nicht gespeicherte Eingaben bleiben unberücksichtigt.')
     if info:
-        a,b=st.columns(2)
-        a.metric('Repository',info['repository'])
-        b.metric('Branch',info['branch'])
-        st.caption('Automatisch aus origin erkannt · Lokaler Commit: '+info['head'][:12])
-        st.caption('Authentifizierung: GitHub-Token · Einstellungen unter Systemverwaltung → GitHub')
-        if not git_auth_bereit: st.warning('Bitte zuerst den GitHub-Token unter Systemverwaltung → GitHub hinterlegen. Kein automatischer Wechsel zur lokalen Anmeldung.')
-        if info['branch']!='main':st.warning('Bitte zuerst auf main wechseln.')
+        st.caption(f"Repository: {info['repository']} · Branch: {info['branch']} · Commit: {info['head'][:12]}")
+        if not git_auth_bereit: st.warning('GitHub-Token unter Systemverwaltung → GitHub hinterlegen.')
+        if info['branch']!='main': st.warning('Veröffentlichung nur auf main möglich.')
+    else: st.warning((git_fehler or '')+' Anwendung im geklonten Repository starten.')
+    bereit=bool(info and info['branch']=='main')
+    # Nachricht und beide Hauptaktionen sind von Beginn an sichtbar.
+    vorbereiten_col,nachricht_col,push_col=st.columns([1,2,1],vertical_alignment='bottom')
+    with nachricht_col:
+        nachricht=texteingabe('Commit-Nachricht',value='Unternehmenskarte aktualisieren',max_chars=200,key='git_message')
+    if vorbereiten_col.button('Export vorbereiten',key='git_prepare',use_container_width=True,disabled=not bereit):
+        ss.pop('git_vorbereitung',None); ss.pop('git_ergebnis',None)
         try:
-            offen=git.ausstehende_commits()
-            if offen is not None:
-                st.caption(f"Lokal bekannter Stand von origin/main: {offen['voraus']} nicht übertragene / {offen['hinter']} fehlende Commits. Wird vor der Veröffentlichung aktuell geprüft.")
-        except (RuntimeError, ValueError, OSError): pass
-    else:
-        st.warning((git_fehler or '')+' Die Anwendung muss im geklonten Repository liegen.')
-    if st.button('Export vorbereiten',key='git_prepare',disabled=not info or info['branch']!='main'):
-        ss.pop('git_vorbereitung',None)
-        try:
-            with st.spinner('Datenbank prüfen und Exportvorschau erzeugen …'):
+            with st.spinner('Exportvorschau erzeugen …'):
                 stand=git_vorschau(DB)
                 ss['git_vorbereitung']={'info':info,'stand':stand,'version':time.time_ns()}
-            st.success('Exportvorschau erstellt.')
-        except (RuntimeError, ValueError, OSError, sqlite3.Error) as e:st.error(str(e))
+        except (RuntimeError, ValueError, OSError, sqlite3.Error) as e: st.error(str(e))
     vorr=ss.get('git_vorbereitung')
-    if vorr and info and vorr['info']['repository']==info['repository'] and vorr['info']['branch']==info['branch']:
-        stand=vorr['stand']; v=str(vorr['version'])
-        st.subheader('Exportvorschau')
-        st.caption('Vorbereiteter Datenbankstand: '+stand['zeit'])
+    gueltig=bool(vorr and bereit and vorr['info']['repository']==info['repository'] and vorr['info']['branch']==info['branch'])
+    stand=vorr['stand'] if gueltig else None
+    # Nur eine Bestätigung für den vorbereiteten Stand; ein Push-Versuch ist wiederholbar.
+    ok=st.checkbox('Datenstand abgeglichen. Die vollständige Datenbank darf ins Repository übertragen werden.',key='git_confirm_'+str(vorr['version'] if gueltig else 'leer'),disabled=not gueltig)
+    if push_col.button('Commit & Push',type='primary',key='git_publish',use_container_width=True,disabled=not (gueltig and git_auth_bereit and ok and stand['standorte'] and nachricht.strip())):
+        try:
+            with st.spinner('GitHub-Stand prüfen, sichern, committen und pushen …'):
+                ergebnis=git.veroeffentlichen(stand,nachricht,vorr['info'])
+            ss['git_ergebnis']=ergebnis
+            ss.pop('git_vorbereitung',None)
+            st.rerun()
+        except (RuntimeError, ValueError, OSError, sqlite3.Error) as e: st.error(str(e))
+    st.caption('Bei einem fehlgeschlagenen Push erneut denselben Knopf nutzen. Ein passender vorhandener Datenbank-Commit wird ohne neuen Commit übertragen.')
+    st.caption('Bei einem öffentlichen Repository ist auch die ungefilterte Datenbank einsehbar. Keine vertraulichen Angaben speichern.')
+    if stand is not None:
+        st.caption('Export vorbereitet: '+stand['zeit'])
         a,b,c=st.columns(3)
         a.metric('Freigegebene Unternehmen',stand['status'].get('freigegeben',0))
         b.metric('Kartierbare Unternehmen',stand['kartierte_unternehmen'])
-        c.metric('Zu veröffentlichende Standorte',stand['standorte'])
-        st.download_button('GeoJSON-Vorschau herunterladen',stand['geojson'],'unternehmen.geojson','application/geo+json',key='git_preview_'+v)
-        with st.expander('Enthaltene Unternehmen und Standorte'):
+        c.metric('Standorte im Export',stand['standorte'])
+        if not stand['standorte']: st.warning('Keine kartierbaren freigegebenen Standorte. Veröffentlichung gesperrt.')
+        with st.expander('Exportdetails und GeoJSON'):
             if stand['standorte']:
                 st.dataframe([{'Unternehmen':f['properties']['name'],'Standort':f['properties']['ort'],'Breitengrad':f['geometry']['coordinates'][1],'Längengrad':f['geometry']['coordinates'][0]} for f in json.loads(stand['geojson'])['features']],hide_index=True,use_container_width=True)
-            else: st.info('Keine kartierbaren Standorte im Export.')
-        if not stand['standorte']:
-            st.warning('Keine freigegebenen kartierbaren Standorte. Automatische Veröffentlichung gesperrt. Eine bewusst leere Karte kann nach Abgleich des Datenstands über den manuellen Workflow veröffentlicht werden.')
-        st.warning('Bei öffentlichem Repository ist die vollständige Datenbank einschließlich ungeprüfter Daten und Prüfnotizen einsehbar. Nur der Kartenexport ist gefiltert. Keine vertraulichen Daten oder Schlüssel speichern.')
-        nachricht=texteingabe('Commit-Nachricht',value='Unternehmenskarte aktualisieren',max_chars=200,key='git_message_'+v)
-        ok=st.checkbox('Gemeinsamen Datenstand abgeglichen. Datenbank committen, zu GitHub pushen und Karte aktualisieren.',key='git_confirm_'+v)
-        if st.button('Commit & Push – Karte aktualisieren',type='primary',key='git_publish_'+v,disabled=not (git_auth_bereit and ok and stand['standorte'] and nachricht.strip() and info['branch']=='main')):
-            try:
-                with st.spinner('GitHub-Stand abgleichen, sichern, committen und pushen …'):
-                    ergebnis=git.veroeffentlichen(stand,nachricht,vorr['info'])
-                ss['git_ergebnis']=ergebnis
-                ss.pop('git_vorbereitung',None)
-                st.rerun()
-            except (RuntimeError, ValueError, OSError, sqlite3.Error) as e:st.error(str(e))
-        if st.button('Vorhandenen Datenbank-Commit erneut pushen',key='git_retry_'+v,disabled=not (git_auth_bereit and ok and stand['standorte'] and info['branch']=='main')):
-            try:
-                with st.spinner('Vorhandenen Commit prüfen und erneut pushen …'):
-                    ergebnis=git.veroeffentlichen(stand,'Erneuter Push',vorr['info'],nur_push=True)
-                ss['git_ergebnis']=ergebnis
-                ss.pop('git_vorbereitung',None)
-                st.rerun()
-            except (RuntimeError, ValueError, OSError, sqlite3.Error) as e: st.error(str(e))
-        st.caption('Erneuter Push erstellt keinen neuen Commit. Nur ein einzelner passender, noch nicht übertragener Datenbank-Commit ist zulässig.')
+            st.download_button('GeoJSON-Vorschau herunterladen',stand['geojson'],'unternehmen.geojson','application/geo+json',key='git_preview_'+str(vorr['version']))
+    else:
+        st.caption(f"{counts['freigegeben']} freigegebene von {len(companies)} Unternehmen. Zuerst Export vorbereiten.")
     ergebnis=ss.get('git_ergebnis')
     if ergebnis and info and ergebnis['repository']==info['repository']:
-        if ergebnis['kein_commit']:
-            st.info('Keine Datenbankänderung vorhanden. Kein neuer Commit; für erneuten Export GitHub Actions manuell starten.')
+        if ergebnis['kein_commit']: st.info('Keine Datenbankänderung vorhanden. Kein neuer Commit; für erneuten Export GitHub Actions manuell starten.')
         else:
-            st.success('Datenbank-Commit erfolgreich zu GitHub übertragen. GitHub Actions veröffentlicht die Karte separat.')
-            st.caption('Commit: '+ergebnis['commit'][:12]+' · Sicherung: '+ergebnis['sicherung'])
-            st.link_button('Commit auf GitHub öffnen','https://github.com/'+info['repository']+'/commit/'+ergebnis['commit'])
+            st.success('Datenbank erfolgreich übertragen. GitHub Actions veröffentlicht die Karte separat.')
+            st.markdown(f"[Commit {ergebnis['commit'][:12]}](https://github.com/{info['repository']}/commit/{ergebnis['commit']}) · Sicherung: {ergebnis['sicherung']}")
     if info:
-        st.link_button('GitHub Actions öffnen','https://github.com/'+info['repository']+'/actions')
         besitzer,repo_name=info['repository'].split('/')
-        st.link_button('Veröffentlichte GeoJSON-Datei öffnen',f'https://{besitzer}.github.io/{repo_name}/unternehmen.geojson')
-        st.caption('Nach erfolgreichem Push den Workflow in GitHub Actions kontrollieren. Die Anzeige in uMap kann aufgrund einer Zwischenspeicherung verzögert sein.')
-    st.caption('GitHub Desktop bleibt nutzbar. Es werden nur die Datenbank und keine anderen Arbeitsdateien automatisch eingecheckt. Bei Anmeldeproblemen unter Systemverwaltung → GitHub den Token oder die lokale Anmeldung konfigurieren und die Verbindung prüfen.')
+        st.markdown(f"[GitHub Actions](https://github.com/{info['repository']}/actions) · [Veröffentlichte GeoJSON-Datei](https://{besitzer}.github.io/{repo_name}/unternehmen.geojson)")
+        with st.expander('Git-Status und Hinweise'):
+            try:
+                offen=git.ausstehende_commits()
+                if offen is not None: st.write(f"Lokal bekannter Stand: {offen['voraus']} nicht übertragene / {offen['hinter']} fehlende Commits. Vor Push wird der aktuelle Stand geprüft.")
+            except (RuntimeError, ValueError, OSError) as e: st.warning(str(e))
+            st.caption('Nur die Datenbank wird committet. Kein erzwungener Push, keine automatische Konfliktlösung. GitHub Desktop muss nicht geöffnet sein. GitHub Actions und uMap benötigen unter Umständen Zeit für die Aktualisierung.')
 
 with datensicherung:
     st.subheader('Datensicherung')

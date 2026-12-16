@@ -1,5 +1,5 @@
 PRAGMA foreign_keys=ON;
-CREATE TABLE unternehmensgroesse(groessen_id INTEGER PRIMARY KEY,name TEXT NOT NULL UNIQUE,definition TEXT);
+CREATE TABLE unternehmensgroesse(groessen_id INTEGER PRIMARY KEY,name TEXT NOT NULL UNIQUE,definition TEXT, beschaeftigte_min INTEGER CHECK(beschaeftigte_min>=0), beschaeftigte_max INTEGER CHECK(beschaeftigte_max IS NULL OR (beschaeftigte_min IS NOT NULL AND beschaeftigte_max>=beschaeftigte_min)));
 CREATE TABLE lieferkettenrolle(rollen_id INTEGER PRIMARY KEY,name TEXT NOT NULL UNIQUE,definition TEXT);
 CREATE TABLE hauptkategorie(hauptkategorie_id INTEGER PRIMARY KEY,name TEXT NOT NULL UNIQUE,definition TEXT);
 CREATE TABLE unterkategorie(unterkategorie_id INTEGER PRIMARY KEY,hauptkategorie_id INTEGER NOT NULL REFERENCES hauptkategorie,name TEXT NOT NULL,definition TEXT,UNIQUE(hauptkategorie_id,name));
