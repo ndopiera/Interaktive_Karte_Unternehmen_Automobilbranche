@@ -211,14 +211,29 @@ class Prototype(unittest.TestCase):
         with connect(self.path) as c:
             cat=catalog(c)
             def mock(path,key,payload,timeout):
-                self.assertTrue(payload['messages'][0]['content'].startswith(text))
-                self.assertIn('Verbindliche Ausgabe- und Validierungsregeln',payload['messages'][0]['content'])
-                self.assertIn('standortnummer',payload['messages'][0]['content'])
+                self.assertEqual(payload['messages'][0]['content'],text)
                 self.assertIn('klassifikationen',json.loads(payload['messages'][1]['content']))
                 return {'choices':[{'finish_reason':'stop','message':{'content':json.dumps(self.demo())}}]}
             research_thki('Test',cat,'fake','Modell A',transport=mock,anweisung=lade_rechercheanweisung(pfad))
         speichere_rechercheanweisung(STANDARD_RECHERCHEANWEISUNG,pfad)
         self.assertEqual(lade_rechercheanweisung(pfad),STANDARD_RECHERCHEANWEISUNG)
+
+    def test_vollstaendige_systemanweisung_uebernahme(self):
+        from research import lade_rechercheanweisung,speichere_rechercheanweisung,rechercheauftrag
+        alt=Path(self.tmp.name)/'alt.txt'; neu=Path(self.tmp.name)/'neu.txt'
+        alt.write_text('Meine eigene bisherige Anweisung.',encoding='utf-8')
+        voll=lade_rechercheanweisung(neu,alt)
+        self.assertTrue(voll.startswith('Meine eigene bisherige Anweisung.'))
+        self.assertIn('standortnummer',voll)
+        self.assertFalse(neu.exists())
+        bearbeitet=voll.replace('Maximal drei Standorte.', 'Bevorzuge einen Standort.')
+        speichere_rechercheanweisung(bearbeitet,neu)
+        self.assertEqual(lade_rechercheanweisung(neu,alt),bearbeitet)
+        self.assertEqual(alt.read_text(encoding='utf-8'),'Meine eigene bisherige Anweisung.')
+        with connect(self.path) as c:
+            request=rechercheauftrag('Beispiel',catalog(c),'Modell',bearbeitet)
+        self.assertEqual(request['messages'][0]['content'],bearbeitet)
+        self.assertEqual(json.loads(request['messages'][1]['content'])['unternehmen'],'Beispiel')
 
     def test_migration_mit_sicherung(self):
         path=Path(self.tmp.name)/'01_Database'/'alt.db';path.parent.mkdir();shutil.copyfile(self.path,path)

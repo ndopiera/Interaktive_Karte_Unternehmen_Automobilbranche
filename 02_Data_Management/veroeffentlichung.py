@@ -151,7 +151,7 @@ class LokalesGit:
         for url in abruf+push:
             u=urlsplit(url)
             if u.scheme!='https' or u.netloc.lower()!='github.com' or repository_name(url).lower()!=self.token_repository:
-                raise GitFehler('Token-Anmeldung benötigt HTTPS-origin ohne Zugangsdaten für das ausgewählte GitHub-Repository. SSH bleibt über lokale Git-Anmeldung möglich.')
+                raise GitFehler('Token-Anmeldung benötigt HTTPS-origin ohne Zugangsdaten für das ausgewählte GitHub-Repository. Bitte origin auf die HTTPS-Adresse des Repositorys umstellen.')
 
     def _run(self,*args, timeout=30, check=True):
         env=os.environ.copy()
@@ -281,5 +281,5 @@ class LokalesGit:
                 raise GitFehler('Push-Ziel hat sich geändert.')
             self._run('push','--no-follow-tags','origin',commit+':refs/heads/main',timeout=120)
         except GitFehler as e:
-            raise GitFehler('Der lokale Commit '+commit[:12]+' bleibt erhalten. '+str(e)+' Push origin in GitHub Desktop oder erneut hier versuchen.') from None
+            raise GitFehler('Der lokale Commit '+commit[:12]+' bleibt erhalten. '+str(e)+' GitHub-Token und Berechtigungen prüfen und den vorhandenen Commit hier erneut pushen.') from None
         return {'commit':commit,'repository':info['repository'],'sicherung':sicherung.name,'kein_commit':False}

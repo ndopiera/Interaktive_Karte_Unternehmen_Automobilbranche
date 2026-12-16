@@ -1,5 +1,11 @@
 import os, sqlite3, time, json
 import streamlit as st
+import thki_auth
+
+def texteingabe(label, **kwargs):
+    """Normale Sachdateneingabe, kein Anmeldefeld."""
+    return st.text_input(label, autocomplete="off", **kwargs)
+
 from database import DB, backup_ordner, connect, catalog, blank, sanitize_ai, save, load, set_status, quelle_bearbeiten, size_for, LOCATION_FIELDS, SOURCE_FIELDS, schema_erweitern, FELD_BEZEICHNUNGEN, ART_BEZEICHNUNGEN
 from klassifikationen import aktualisiere_klassifikationen
 from research import research_thki, thki_models, pruefe_verbindung, rechercheauftrag, lade_rechercheanweisung, speichere_rechercheanweisung, STANDARD_RECHERCHEANWEISUNG
@@ -33,10 +39,47 @@ with system:
 # müssen vor dem Eingabeformular gelesen werden, auch wenn der KI-Tab verborgen ist.
 with ki:
     st.subheader('KI-Einstellungen · THKI')
-    api_key=st.text_input('THKI-API-Schlüssel',type='password',key='thki_key',help='Nur für diese Sitzung; nicht in Datenbank oder Repository gespeichert.')
-    key=(api_key or os.getenv('THKI_API_KEY','')).strip()
-    st.caption('Hochschulzugang: ki.th-koeln.de. API-Berechtigung und Nutzungsgrenzen beachten.')
-    if st.button('THKI-Verbindung testen / Modelle abrufen'):
+    if 'thki_auth' not in st.session_state:
+        try:
+            st.session_state.thki_auth=thki_auth.initialer_token()
+        except (RuntimeError, ValueError) as e:
+            st.warning(str(e)+' Bitte den Schlüssel neu eingeben.')
+            st.session_state.thki_auth={'token':'','dauerhaft':False,'quelle':''}
+    thki=st.session_state.thki_auth
+    key=thki['token']
+    tv=st.session_state.get('thki_auth_version',0)
+    tp='thki_auth_'+str(tv)
+    st.caption('THKI-Schlüssel: '+('Hinterlegt ('+thki['quelle']+')' if key else 'Nicht hinterlegt'))
+    if st.session_state.get('thki_auth_meldung'):
+        st.success(st.session_state.pop('thki_auth_meldung'))
+    api_key=st.text_input('THKI-API-Schlüssel',type='password',autocomplete='new-password',key=tp+'_token',help='Leer lassen, um einen bereits aktiven Schlüssel beizubehalten.')
+    dauerhaft=st.checkbox('THKI-Schlüssel im Windows-Anmeldeinformationsspeicher speichern',value=thki['dauerhaft'] or (not key and os.name=='nt'),disabled=os.name!='nt',key=tp+'_dauerhaft')
+    st.caption('Ohne Häkchen nur für diese Sitzung. Keine Speicherung in Git, SQLite oder Klartextdateien.')
+    if st.button('THKI-Schlüssel speichern',type='primary',key=tp+'_save'):
+        try:
+            neu=thki_auth.aktualisiere_token(thki,api_key,dauerhaft)
+            if neu['token']!=key:
+                st.session_state.pop('thki_model_list',None)
+                st.session_state.pop('thki_selection',None)
+            st.session_state.thki_auth=neu
+            st.session_state.thki_auth_version=tv+1
+            st.session_state.thki_auth_meldung='THKI-Schlüssel gespeichert.'
+            st.rerun()
+        except (RuntimeError,ValueError) as e: st.error(str(e))
+    if key and st.checkbox('Aktiven Schlüssel und gespeicherte Kopie entfernen',key=tp+'_delete_confirm'):
+        if st.button('THKI-Schlüssel entfernen',key=tp+'_delete'):
+            try:
+                thki_auth.loesche_token()
+                st.session_state.thki_auth={'token':'','dauerhaft':False,'quelle':''}
+                st.session_state.pop('thki_model_list',None)
+                st.session_state.pop('thki_selection',None)
+                st.session_state.thki_auth_version=tv+1
+                st.session_state.thki_auth_meldung='THKI-Schlüssel entfernt. Eine extern gesetzte THKI_API_KEY-Variable bleibt unverändert.'
+                st.rerun()
+            except RuntimeError as e: st.error(str(e))
+    st.link_button('THKI-API-Schlüssel erstellen','https://chat.kiconnect.nrw/app')
+    st.caption('Im THKI-Chat auf Profil → API-Schlüsselverwaltung klicken. API-Berechtigung und Nutzungsgrenzen beachten.')
+    if st.button('THKI-Verbindung testen / Modelle abrufen',disabled=not key):
         try:
             with st.spinner('Modellliste abrufen …'):
                 st.session_state.thki_model_list=thki_models(key)
@@ -50,7 +93,7 @@ with ki:
     modell_ueberschreiben=st.checkbox('Modellauswahl manuell überschreiben',key='thki_model_override',value=False)
     model=chosen
     if modell_ueberschreiben:
-        model=st.text_input('Modell-Anzeigename',value='',key='thki_model',help='Exakte Modell-ID der THKI API. Solange das Feld leer ist, wird das ausgewählte Modell verwendet.').strip() or chosen
+        model=texteingabe('Modell-Anzeigename',value='',key='thki_model',help='Exakte Modell-ID der THKI API. Solange das Feld leer ist, wird das ausgewählte Modell verwendet.').strip() or chosen
     st.caption('KI-Wissensabfrage ohne Websuche; freiwillige ungeprüfte Quellenvorschläge. Für kürzere Antwortzeiten ein kleines, nicht auf langes Schlussfolgern ausgelegtes Chatmodell wählen.')
     wartezeit=st.selectbox('Zeitlimit je Netzwerkoperation (Sekunden)',[30,60,90,120],index=1,help='Keine automatischen Wiederholungen. Bei langsamen Modellen kann ein längeres Zeitlimit erforderlich sein.')
     if st.button('Kurze KI-Testanfrage',disabled=not (key and model)):
@@ -62,15 +105,15 @@ with ki:
             st.text(antwort[:300])
         except (RuntimeError,ValueError) as e: st.error(f'{e} ({time.monotonic()-start:.1f} s)')
     st.divider()
-    st.subheader('Rechercheanweisungen')
-    st.caption('Passe den Rechercheauftrag an und speichere ihn dauerhaft lokal. Das technische JSON-Ausgabeformat und die dynamischen Klassifikationen bleiben fest vorgegeben. Keine Zugangsdaten in den Auftrag schreiben.')
+    st.subheader('Systemanweisung')
+    st.caption('Hier steht die vollständige Systemanweisung, einschließlich JSON-Ausgabeformat. Änderungen werden unverändert an die KI gesendet. Unternehmensname und aktuelle Klassifikationen werden separat automatisch übermittelt. Ausgabeformat beibehalten, damit die Eingabemaske befüllt werden kann. Keine Zugangsdaten in den Auftrag schreiben.')
     try:
         aktive_anweisung=lade_rechercheanweisung()
     except OSError as e:
         st.error(f'Rechercheanweisung nicht lesbar: {e}'); aktive_anweisung=STANDARD_RECHERCHEANWEISUNG
     with st.form('rechercheanweisung_form'):
-        bearbeiteter_text=st.text_area('Rechercheauftrag (bearbeitbar)',value=aktive_anweisung,height=300,max_chars=20000,key='rechercheanweisung_text')
-        if st.form_submit_button('Rechercheauftrag speichern',type='primary'):
+        bearbeiteter_text=st.text_area('Vollständige aktive Systemanweisung',value=aktive_anweisung,height=540,max_chars=20000,key='rechercheanweisung_text')
+        if st.form_submit_button('Systemanweisung speichern',type='primary'):
             try:
                 aktive_anweisung=speichere_rechercheanweisung(bearbeiteter_text)
                 st.success('Rechercheauftrag gespeichert. Er wird ab der nächsten KI-Abfrage verwendet.')
@@ -93,8 +136,6 @@ with ki:
     if st.session_state.get('prompt_meldung'): st.success(st.session_state.pop('prompt_meldung'))
     if st.session_state.get('prompt_fehler'): st.error(st.session_state.pop('prompt_fehler'))
     vorschau=rechercheauftrag(st.session_state.get('research_name','') or '[Unternehmensname]',cat,model,aktive_anweisung)
-    with st.expander('Vollständige aktive Systemanweisung'):
-        st.code(vorschau['messages'][0]['content'],language=None,wrap_lines=True)
     with st.expander('Unternehmensname und übermittelte Klassifikationen'):
         st.json(json.loads(vorschau['messages'][1]['content']),expanded=False)
     if st.session_state.get('letzter_rechercheauftrag'):
@@ -118,7 +159,7 @@ def unternehmensformular(initial,prefix,cid=None,mode="manual",lesemodus=False,p
     if initial.get('recherchehinweis'): st.warning(initial['recherchehinweis'])
 
     def txt(label,key,value=None,area=False,**kw):
-        f=st.text_area if area else st.text_input
+        f=st.text_area if area else texteingabe
         return f(label,value='' if value is None else str(value),key=prefix+key,disabled=lesemodus,**kw)
 
     def select(label,key,options,value=None,formatter=str):
@@ -318,7 +359,7 @@ with eingabe:
             ss['reset_requested']=False;ss['research_name']='';replace_draft(blank())
         if y.button('Abbrechen'):
             ss['reset_requested']=False;st.rerun()
-    search_name=st.text_input('Name des zu recherchierenden Unternehmens',placeholder='z. B. DEUTZ AG',key='research_name')
+    search_name=texteingabe('Name des zu recherchierenden Unternehmens',placeholder='z. B. DEUTZ AG',key='research_name')
     if not (key and model): st.caption('Bitte zuerst den API-Schlüssel und das Modell unter Systemverwaltung → KI einrichten.')
     st.caption('Die KI-Befüllung ersetzt die aktuellen Formularangaben. Bitte vor einer neuen Abfrage benötigte Änderungen speichern.')
     if st.button('Mit KI ausfüllen',type='primary',disabled=not (search_name.strip() and key and model)):
@@ -342,7 +383,7 @@ with freigabe:
     for reset_id in reset_ids:
         for k in ('rcheck','rstatus','reviewer','note'): ss.pop(f'{k}{reset_id}',None)
     filter_status=st.multiselect('Nach Freigabestatus filtern',list(statuses),default=['ausstehend'],format_func=statuses.get,key='review_filter')
-    suchbegriff=st.text_input('Unternehmen suchen',key='review_search').strip().casefold()
+    suchbegriff=texteingabe('Unternehmen suchen',key='review_search').strip().casefold()
     review_ids=[x['unternehmen_id'] for x in companies if (not filter_status or x['freigabestatus'] in filter_status) and suchbegriff in x['name'].casefold()]
     st.caption(f'{len(review_ids)} passende Unternehmen. Ohne Statusauswahl werden alle angezeigt.')
     if review_ids:
@@ -366,7 +407,7 @@ with freigabe:
         daten=unternehmensformular(rd,f'review_{rid}_{ss.review_form_version}_',cid=rid,mode='review',lesemodus=not edit,pruefmodus=True)
         st.divider()
         st.subheader('Prüfentscheidung')
-        reviewer=st.text_input('Prüfende Person / Kürzel (öffentlich sichtbar)',value=current.get('geprueft_von') or '',key=f'reviewer{rid}')
+        reviewer=texteingabe('Prüfende Person / Kürzel (öffentlich sichtbar)',value=current.get('geprueft_von') or '',key=f'reviewer{rid}')
         note=st.text_area('Prüfnotiz (öffentlich sichtbar; keine vertraulichen Angaben)',value=current.get('pruefnotiz') or '',key=f'note{rid}')
         checked=st.checkbox('Ich habe die Angaben, Standortkoordinaten, Klassifikationen und Quellen tatsächlich überprüft.',key=f'rcheck{rid}')
         st.caption('Eine Statusentscheidung speichert im Bearbeitungsmodus zugleich die geänderten Unternehmensdaten.')
@@ -395,7 +436,7 @@ with freigabe:
 with pflege:
     st.subheader('Bestehende Unternehmen bearbeiten')
     st.caption('Die Bearbeitung erfolgt direkt hier. Ungespeicherte Eingaben in der Registerkarte Dateneingabe bleiben erhalten.')
-    suchpflege=st.text_input('Unternehmen suchen',key='pflege_suche').strip().casefold()
+    suchpflege=texteingabe('Unternehmen suchen',key='pflege_suche').strip().casefold()
     ids_pflege=[x for x in name_by_id if suchpflege in name_by_id[x].casefold()]
     sel=st.selectbox('Vorhandenes Unternehmen',options=[None]+ids_pflege,format_func=lambda x:'– auswählen –' if x is None else name_by_id[x],key='pflege_auswahl')
     if 'pflege_version' not in ss: ss.pflege_version=0;ss.pflege_id=None
@@ -426,7 +467,7 @@ with pflege:
 with quellen:
     st.subheader('Quellenübersicht')
     st.caption('Zentraler Quellenbestand einschließlich aller Informationsnachweise.')
-    query=st.text_input('Quellen suchen (Titel, URL, Autor oder Herausgeber)',key='quellensuche').strip().casefold()
+    query=texteingabe('Quellen suchen (Titel, URL, Autor oder Herausgeber)',key='quellensuche').strip().casefold()
     nur_verwendet=st.checkbox('Nur verknüpfte Quellen anzeigen',key='nur_verwendete_quellen')
     gefiltert=[q for q in source_rows if (not nur_verwendet or q['verwendungen']) and query in ' '.join(str(q.get(f) or '') for f in ('titel','url','autor','herausgeber')).casefold()]
     st.metric('Quellen',len(gefiltert))
@@ -452,7 +493,7 @@ with quellen:
         with st.form(f'quelle_bearbeiten_{sid}_{ss.get("quellen_version",0)}'):
             edited={}
             for f,l in [('url','Quellen-URL *'),('titel','Titel'),('autor','Autor'),('herausgeber','Herausgeber'),('veroeffentlicht_am','Veröffentlichungsdatum'),('abgerufen_am','Abrufdatum * (JJJJ-MM-TT)')]:
-                edited[f]=st.text_input(l,value=q.get(f) or '')
+                edited[f]=texteingabe(l,value=q.get(f) or '')
             edited['notizen']=st.text_area('Notizen (öffentlich sichtbar)',value=q.get('notizen') or '')
             ok=st.checkbox('Ich möchte die zentrale Quelle für alle Verknüpfungen aktualisieren.')
             if st.form_submit_button('Quellenänderungen speichern',type='primary'):
@@ -497,7 +538,7 @@ from veroeffentlichung import LokalesGit, GitFehler, sichere_datenbank, git_vors
 from github_auth import lade_token, speichere_token, loesche_token, pruefe_token
 
 # Gemeinsame, pro Repository getrennte Authentifizierung für Einstellungen und Veröffentlichung.
-git=None; info=None; git_fehler=None; auth={'modus':'lokal','token':'','dauerhaft':False}
+git=None; info=None; git_fehler=None; auth={'token':'','dauerhaft':False}; token_ziel_ok=False
 try:
     git=LokalesGit(); info=git.info()
 except (GitFehler, OSError, ValueError) as e:
@@ -510,50 +551,58 @@ with github:
         repo=info['repository']; repo_key=repo.lower()
         st.write('**Repository:** '+repo+' · **Branch:** '+info['branch'])
         gespeicherte=ss.setdefault('github_auth_einstellungen',{})
+        try:
+            LokalesGit(token_repository=repo)._token_ziel()
+            token_ziel_ok=True
+        except (RuntimeError, ValueError, OSError) as e:
+            st.warning(str(e))
         if repo_key not in gespeicherte:
             try:
                 vorhandener_token=lade_token(repo)
                 if vorhandener_token: vorhandener_token=pruefe_token(vorhandener_token)
-                gespeicherte[repo_key]={'modus':'token' if vorhandener_token else 'lokal','token':vorhandener_token,'dauerhaft':bool(vorhandener_token)}
             except (RuntimeError, ValueError) as e:
-                st.warning(str(e)+' Lokale Git-Anmeldung ist aktiv; Token bei Bedarf neu eingeben.')
-                gespeicherte[repo_key]=dict(auth)
+                st.warning(str(e)+' Token bei Bedarf neu eingeben.')
+                vorhandener_token=''
+            gespeicherte[repo_key]={'token':vorhandener_token,'dauerhaft':bool(vorhandener_token)}
         auth=gespeicherte[repo_key]
         version=ss.get('github_auth_version',0)
         prefix='github_auth_'+repo_key+'_'+str(version)
-        modus=st.radio('Authentifizierung',['lokal','token'],index=int(auth['modus']=='token'),format_func=lambda x:'Lokale Git-Anmeldung verwenden' if x=='lokal' else 'GitHub-Token verwenden',key=prefix+'_modus')
-        eingetragener_token=''; dauerhaft=False
-        if modus=='token':
-            eingetragener_token=st.text_input('GitHub Personal Access Token',type='password',key=prefix+'_pat',placeholder='github_pat_…',help='Leer lassen, um den bereits aktiven Token beizubehalten.')
-            if auth['token']: st.caption('Ein Token ist bereits hinterlegt. Er wird nicht angezeigt.')
-            dauerhaft=st.checkbox('Token im Windows-Anmeldeinformationsspeicher speichern',value=auth['dauerhaft'],disabled=os.name!='nt',key=prefix+'_dauerhaft')
-            st.caption('Ohne Häkchen bleibt der Token nur für diese Streamlit-Sitzung aktiv. Token-Anmeldung setzt einen HTTPS-origin voraus. Kein Schlüssel wird in Git, Datenbank oder Konfigurationsdateien geschrieben.')
-            st.link_button('GitHub-Token erstellen','https://github.com/settings/personal-access-tokens/new')
-            st.caption('Fine-grained Token: Zugriff nur auf dieses Repository; Contents: Read and write. Actions-Berechtigung ist für den Push-Auslöser nicht erforderlich.')
-        else:
-            st.caption('Git verwendet die bestehende Git-Anmeldung bzw. den Credential Manager. Beim Speichern wird ein zuvor in dieser Anwendung hinterlegter Token entfernt.')
-        if st.button('GitHub-Einstellungen speichern',type='primary',key=prefix+'_save'):
+        st.caption('GitHub-Token: '+('Hinterlegt (Windows)' if auth['dauerhaft'] else 'Hinterlegt (Sitzung)') if auth['token'] else 'GitHub-Token: Nicht hinterlegt')
+        eingetragener_token=st.text_input('GitHub Personal Access Token',type='password',autocomplete='new-password',key=prefix+'_pat',placeholder='github_pat_…',help='Leer lassen, um den bereits aktiven Token beizubehalten.')
+        dauerhaft=st.checkbox('Token im Windows-Anmeldeinformationsspeicher speichern',value=auth['dauerhaft'] or (not auth['token'] and os.name=='nt'),disabled=os.name!='nt',key=prefix+'_dauerhaft')
+        st.caption('Ohne Häkchen bleibt der Token nur für diese Streamlit-Sitzung aktiv. Kein Schlüssel wird in Git, Datenbank oder Konfigurationsdateien geschrieben.')
+        st.link_button('GitHub-Token erstellen','https://github.com/settings/personal-access-tokens/new')
+        st.caption('Fine-grained Token: Zugriff nur auf dieses Repository; Contents: Read and write. Actions-Berechtigung ist für den Push-Auslöser nicht erforderlich.')
+        if st.button('GitHub-Token speichern',type='primary',key=prefix+'_save',disabled=not (token_ziel_ok and (eingetragener_token.strip() or auth['token']))):
             try:
-                token=pruefe_token(eingetragener_token or auth['token']) if modus=='token' else ''
-                if token:
-                    LokalesGit(token=token,token_repository=repo)._token_ziel()
-                if dauerhaft and token: speichere_token(repo,token)
-                elif auth['dauerhaft'] or modus=='lokal': loesche_token(repo)
-                gespeicherte[repo_key]={'modus':modus,'token':token,'dauerhaft':bool(dauerhaft and token)}
+                token=pruefe_token(eingetragener_token or auth['token'])
+                LokalesGit(token=token,token_repository=repo)._token_ziel()
+                if dauerhaft: speichere_token(repo,token)
+                elif auth['dauerhaft']: loesche_token(repo)
+                gespeicherte[repo_key]={'token':token,'dauerhaft':bool(dauerhaft)}
                 ss['github_auth_version']=version+1
-                ss['github_auth_meldung']='GitHub-Einstellungen gespeichert.'
+                ss['github_auth_meldung']='GitHub-Token gespeichert.'
                 st.rerun()
             except (RuntimeError, ValueError, OSError) as e: st.error(str(e))
+        if auth['token'] and st.checkbox('Aktiven GitHub-Token und gespeicherte Kopie entfernen',key=prefix+'_delete_confirm'):
+            if st.button('GitHub-Token entfernen',key=prefix+'_delete'):
+                try:
+                    loesche_token(repo)
+                    gespeicherte[repo_key]={'token':'','dauerhaft':False}
+                    ss['github_auth_version']=version+1
+                    ss['github_auth_meldung']='GitHub-Token entfernt.'
+                    st.rerun()
+                except RuntimeError as e: st.error(str(e))
         if ss.get('github_auth_meldung'): st.success(ss.pop('github_auth_meldung'))
-        st.caption('Aktive Anmeldung: '+('GitHub-Token' if auth['modus']=='token' else 'Lokale Git-Anmeldung')+'. Änderungen zuerst speichern.')
-        git=LokalesGit(token=auth['token'] if auth['modus']=='token' else '',token_repository=repo)
-        if st.button('Verbindung überprüfen (Push-Trockenlauf)',key='github_connection_test'):
+        git=LokalesGit(token=auth['token'],token_repository=repo)
+        if st.button('Verbindung überprüfen (Push-Trockenlauf)',key='github_connection_test',disabled=not (token_ziel_ok and auth['token'])):
             try:
                 with st.spinner('GitHub-Verbindung prüfen …'): git.verbindung_pruefen()
                 st.success('Push-Trockenlauf erfolgreich. Keine Remote-Daten geändert. Branch-Schutz und serverseitige Regeln können einen echten Push dennoch verhindern.')
             except (RuntimeError, ValueError, OSError) as e: st.error(str(e))
         st.caption('Bei einem öffentlichen Repository ist ein reiner Lesezugriff kein Nachweis der Schreibberechtigung. Der Trockenlauf prüft den Push-Weg ohne tatsächlichen Push.')
 
+git_auth_bereit=bool(token_ziel_ok and auth['token'])
 with veroeffentlichung:
     st.subheader('Veröffentlichung der Unternehmenskarte')
     st.caption('Der Export enthält ausschließlich freigegebene Unternehmen mit gültigen Standortkoordinaten. Nicht gespeicherte Eingaben bleiben unberücksichtigt.')
@@ -567,7 +616,8 @@ with veroeffentlichung:
         a.metric('Repository',info['repository'])
         b.metric('Branch',info['branch'])
         st.caption('Automatisch aus origin erkannt · Lokaler Commit: '+info['head'][:12])
-        st.caption('Aktive Anmeldung: '+('GitHub-Token' if auth['modus']=='token' else 'Lokale Git-Anmeldung')+' · Einstellungen unter Systemverwaltung → GitHub')
+        st.caption('Authentifizierung: GitHub-Token · Einstellungen unter Systemverwaltung → GitHub')
+        if not git_auth_bereit: st.warning('Bitte zuerst den GitHub-Token unter Systemverwaltung → GitHub hinterlegen. Kein automatischer Wechsel zur lokalen Anmeldung.')
         if info['branch']!='main':st.warning('Bitte zuerst auf main wechseln.')
         try:
             offen=git.ausstehende_commits()
@@ -594,12 +644,16 @@ with veroeffentlichung:
         b.metric('Kartierbare Unternehmen',stand['kartierte_unternehmen'])
         c.metric('Zu veröffentlichende Standorte',stand['standorte'])
         st.download_button('GeoJSON-Vorschau herunterladen',stand['geojson'],'unternehmen.geojson','application/geo+json',key='git_preview_'+v)
+        with st.expander('Enthaltene Unternehmen und Standorte'):
+            if stand['standorte']:
+                st.dataframe([{'Unternehmen':f['properties']['name'],'Standort':f['properties']['ort'],'Breitengrad':f['geometry']['coordinates'][1],'Längengrad':f['geometry']['coordinates'][0]} for f in json.loads(stand['geojson'])['features']],hide_index=True,use_container_width=True)
+            else: st.info('Keine kartierbaren Standorte im Export.')
         if not stand['standorte']:
             st.warning('Keine freigegebenen kartierbaren Standorte. Automatische Veröffentlichung gesperrt. Eine bewusst leere Karte kann nach Abgleich des Datenstands über den manuellen Workflow veröffentlicht werden.')
         st.warning('Bei öffentlichem Repository ist die vollständige Datenbank einschließlich ungeprüfter Daten und Prüfnotizen einsehbar. Nur der Kartenexport ist gefiltert. Keine vertraulichen Daten oder Schlüssel speichern.')
-        nachricht=st.text_input('Commit-Nachricht',value='Unternehmenskarte aktualisieren',max_chars=200,key='git_message_'+v)
+        nachricht=texteingabe('Commit-Nachricht',value='Unternehmenskarte aktualisieren',max_chars=200,key='git_message_'+v)
         ok=st.checkbox('Gemeinsamen Datenstand abgeglichen. Datenbank committen, zu GitHub pushen und Karte aktualisieren.',key='git_confirm_'+v)
-        if st.button('Commit & Push – Karte aktualisieren',type='primary',key='git_publish_'+v,disabled=not (ok and stand['standorte'] and nachricht.strip() and info['branch']=='main')):
+        if st.button('Commit & Push – Karte aktualisieren',type='primary',key='git_publish_'+v,disabled=not (git_auth_bereit and ok and stand['standorte'] and nachricht.strip() and info['branch']=='main')):
             try:
                 with st.spinner('GitHub-Stand abgleichen, sichern, committen und pushen …'):
                     ergebnis=git.veroeffentlichen(stand,nachricht,vorr['info'])
@@ -607,7 +661,7 @@ with veroeffentlichung:
                 ss.pop('git_vorbereitung',None)
                 st.rerun()
             except (RuntimeError, ValueError, OSError, sqlite3.Error) as e:st.error(str(e))
-        if st.button('Vorhandenen Datenbank-Commit erneut pushen',key='git_retry_'+v,disabled=not (ok and stand['standorte'] and info['branch']=='main')):
+        if st.button('Vorhandenen Datenbank-Commit erneut pushen',key='git_retry_'+v,disabled=not (git_auth_bereit and ok and stand['standorte'] and info['branch']=='main')):
             try:
                 with st.spinner('Vorhandenen Commit prüfen und erneut pushen …'):
                     ergebnis=git.veroeffentlichen(stand,'Erneuter Push',vorr['info'],nur_push=True)
